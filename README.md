@@ -1,0 +1,69 @@
+# The Daily Dossier
+
+A one-page headline sheet in the style of the Drudge Report: top news and world
+news, S2 Underground's daily Wire and videos, OSINT and defence analysis, cars,
+philosophy, and theology. Every headline links to the original site.
+
+## How it works
+
+1. `feeds.toml` lists the sections and the RSS/Atom feeds in each.
+2. `build.py` fetches every feed, keeps the newest headlines in each section
+   (dropping duplicates), and writes `site/index.html` from the template `page.html`.
+3. On GitHub, `.github/workflows/publish.yml` runs `build.py` every 30 minutes
+   and publishes the `site/` folder with GitHub Pages.
+
+It uses only Python's standard library (Python 3.11 or newer), so there is
+nothing to install.
+
+## Run it on this Mac
+
+```bash
+python3 build.py
+```
+
+then open `site/index.html` in a browser. To test every feed without writing
+anything:
+
+```bash
+python3 build.py --check
+```
+
+Run the tests with `python3 -m unittest`.
+
+## Change what it shows
+
+Edit `feeds.toml`: add a line to a section's `feeds` list, delete one, or move
+a section to another `column`. Run `python3 build.py --check` to make sure a
+new feed works. A YouTube channel's feed is
+`https://www.youtube.com/feeds/videos.xml?channel_id=UC...` with the channel's ID.
+
+On the page:
+
+- **Red** headlines are new since you last opened the page on that device
+  (counting back at most 2 hours; on a first visit, under 30 minutes old).
+- **Grey** headlines are ones you have already opened.
+- A **Video** tag marks a YouTube video. On S2's Wire, the tag beside the written
+  brief opens the video of the same day.
+- The big headline is Google News's number-one US story at build time, and
+  the lines above it are its next stories.
+- Feeds that failed on the last build are named at the bottom of the page.
+
+## Install it as an app
+
+Once the page is online:
+
+- **iPhone:** open it in Safari, tap Share, then *Add to Home Screen*.
+- **Android:** open it in Chrome, open the menu, then *Add to Home screen* or *Install app*.
+- **Mac:** in Safari, *File → Add to Dock*; in Chrome, the menu's *Cast, save, and share → Install page as app*.
+
+It opens in its own window, refreshes itself when you come back to it after
+10 minutes, and shows the last headlines it loaded when there is no signal.
+
+## Things to know about GitHub
+
+- GitHub pauses scheduled runs in a public repository after 60 days without
+  any commit. It sends an email first; re-enable it from the repository's
+  Actions tab, or push any small change.
+- Scheduled runs can start a few minutes late when GitHub is busy.
+- A GitHub Pages site on a free account is public: anyone with the address can
+  read the page and the feed list.

@@ -1,0 +1,192 @@
+"""Tests for build.py. Run from the project folder:  python3 -m unittest
+
+The sample feeds below are small hand-written copies of the three shapes the
+real feeds use (RSS 2.0, Atom, YouTube's Atom with Media RSS), so the tests
+need no internet."""
+
+import datetime as dt
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import build  # noqa: E402
+
+UTC = dt.timezone.utc
+NOW = dt.datetime(2026, 11, 27, 18, 0, tzinfo=UTC)
+
+RSS = b"""<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/" xmlns:dc="http://purl.org/dc/elements/1.1/">
+<channel><title>Example News</title><link>https://example.com/</link>
+  <item>
+    <title>Storm &amp;amp; floods hit &lt;b&gt;coast&lt;/b&gt;</title>
+    <link>https://example.com/storm</link>
+    <pubDate>Fri, 27 Nov 2026 17:30:00 GMT</pubDate>
+    <media:content url="https://example.com/storm.jpg" medium="image"/>
+  </item>
+  <item>
+    <title>Only a guid</title>
+    <guid isPermaLink="true">https://example.com/guid-only</guid>
+    <dc:date>2026-11-26T09:00:00Z</dc:date>
+  </item>
+  <item><title>No link at all</title></item>
+  <item><title>Bad scheme</title><link>javascript:alert(1)</link></item>
+</channel></rss>"""
+
+ATOM = b"""<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Example Blog</title>
+  <link rel="self" href="https://blog.example.org/feed"/>
+  <entry>
+    <title type="html">Kant &amp;amp; the &lt;i&gt;a priori&lt;/i&gt;</title>
+    <link rel="replies" href="https://blog.example.org/kant#comments"/>
+    <link rel="alternate" href="https://blog.example.org/kant"/>
+    <updated>2026-11-27T12:00:00Z</updated>
+    <published>2026-11-20T08:00:00+01:00</published>
+  </entry>
+</feed>"""
+
+YOUTUBE = b"""<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/" xmlns="http://www.w3.org/2005/Atom">
+ <title>Some Channel</title>
+ <entry>
+  <yt:videoId>abc123</yt:videoId>
+  <title>The Wire - November 27, 2026</title>
+  <link rel="alternate" href="https://www.youtube.com/watch?v=abc123"/>
+  <published>2026-11-27T17:00:00+00:00</published>
+  <media:group>
+   <media:content url="https://www.youtube.com/v/abc123?version=3" type="application/x-shockwave-flash"/>
+   <media:thumbnail url="https://i1.ytimg.com/vi/abc123/hqdefault.jpg" width="480" height="360"/>
+  </media:group>
+ </entry>
+ <entry>
+  <title>A short clip</title>
+  <link rel="alternate" href="https://www.youtube.com/shorts/zzz"/>
+  <published>2026-11-27T16:00:00+00:00</published>
+ </entry>
+</feed>"""
+
+
+def item(title, link, hours_ago, video=False, source="Src", image=None):
+    when = NOW - dt.timedelta(hours=hours_ago) if hours_ago is not None else None
+    return {"title": title, "link": link, "when": when, "video": video, "source": source, "image": image}
+
+
+class ParseFeeds(unittest.TestCase):
+    def test_rss(self):
+        items = build.parse_feed(RSS)
+        self.assertEqual([i["title"] for i in items], ["Storm & floods hit coast", "Only a guid"])
+        self.assertEqual(items[0]["link"], "https://example.com/storm")
+        self.assertEqual(items[0]["when"], dt.datetime(2026, 11, 27, 17, 30, tzinfo=UTC))
+        self.assertEqual(items[0]["image"], "https://example.com/storm.jpg")
+        self.assertEqual(items[1]["link"], "https://example.com/guid-only")
+        self.assertEqual(items[1]["when"], dt.datetime(2026, 11, 26, 9, 0, tzinfo=UTC))
+
+    def test_atom_prefers_alternate_link_and_published_date(self):
+        [entry] = build.parse_feed(ATOM)
+        self.assertEqual(entry["title"], "Kant & the a priori")
+        self.assertEqual(entry["link"], "https://blog.example.org/kant")
+        self.assertEqual(entry["when"], dt.datetime(2026, 11, 20, 7, 0, tzinfo=UTC))
+
+    def test_youtube_thumbnail_and_video_flag(self):
+        items = build.parse_feed(YOUTUBE)
+        self.assertEqual(items[0]["image"], "https://i1.ytimg.com/vi/abc123/hqdefault.jpg")
+
+    def test_load_feed_marks_videos_and_drops_shorts(self):
+        original = build.fetch
+        build.fetch = lambda url: YOUTUBE
+        try:
+            res = build.load_feed({"name": "Chan", "url": "https://x", "skip_shorts": True})
+        finally:
+            build.fetch = original
+        self.assertIsNone(res["error"])
+        self.assertEqual([i["title"] for i in res["items"]], ["The Wire - November 27, 2026"])
+        self.assertTrue(res["items"][0]["video"])
+        self.assertEqual(res["items"][0]["source"], "Chan")
+
+    def test_load_feed_splits_google_news_source(self):
+        original = build.fetch
+        build.fetch = lambda url: (b'<rss><channel><item><title>Big story - Some Outlet</title>'
+                                   b'<link>https://news.example/a</link></item></channel></rss>')
+        try:
+            res = build.load_feed({"name": "Google News", "url": "https://x", "source_from_title": True})
+        finally:
+            build.fetch = original
+        self.assertEqual((res["items"][0]["title"], res["items"][0]["source"]), ("Big story", "Some Outlet"))
+
+    def test_broken_feed_is_reported_not_raised(self):
+        original = build.fetch
+        build.fetch = lambda url: b"<html>not a feed"
+        try:
+            res = build.load_feed({"name": "Broken", "url": "https://x"})
+        finally:
+            build.fetch = original
+        self.assertEqual(res["items"], [])
+        self.assertEqual(res["error"], "not a readable feed")
+
+    def test_dates(self):
+        self.assertEqual(build.parse_date("Fri, 27 Nov 2026 14:03:00 -0500"), dt.datetime(2026, 11, 27, 19, 3, tzinfo=UTC))
+        self.assertEqual(build.parse_date("2026-11-27T14:03:00Z"), dt.datetime(2026, 11, 27, 14, 3, tzinfo=UTC))
+        self.assertIsNone(build.parse_date("sometime last week"))
+        self.assertIsNone(build.parse_date(""))
+
+
+class PickHeadlines(unittest.TestCase):
+    def section(self, **kw):
+        return {"title": "T", "max_items": 10, "max_per_feed": 2, "max_age_days": 2, **kw}
+
+    def test_newest_first_with_per_feed_cap_and_age_limit(self):
+        results = [
+            {"feed": {"name": "A"}, "items": [item("a1", "https://a/1", 1), item("a2", "https://a/2", 2), item("a3", "https://a/3", 3)]},
+            {"feed": {"name": "B", "max": 1}, "items": [item("b1", "https://b/1", 0.5), item("b2", "https://b/2", 0.6)]},
+            {"feed": {"name": "C"}, "items": [item("old", "https://c/1", 72), item("undated", "https://c/2", None)]},
+        ]
+        chosen = build.pick_section(self.section(), results, NOW, set())
+        self.assertEqual([i["title"] for i in chosen], ["b1", "a1", "a2", "undated"])
+
+    def test_story_already_on_page_is_skipped(self):
+        seen = set(build._keys(item("Same Story!", "https://elsewhere", 1)))
+        results = [{"feed": {"name": "A"}, "items": [item("same story", "https://a/1", 1), item("other", "https://a/2", 2)]}]
+        chosen = build.pick_section(self.section(), results, NOW, seen)
+        self.assertEqual([i["title"] for i in chosen], ["other"])
+
+    def test_video_of_a_written_piece_shares_its_line(self):
+        results = [
+            {"feed": {"name": "Site"}, "items": [item("The Wire - Nov 27", "https://s2/w27", 2)]},
+            {"feed": {"name": "Tube"}, "items": [
+                item("The Wire - Nov 27", "https://yt/w27", 1, video=True, image="https://img/w27.jpg"),
+                item("Field report", "https://yt/fr", 3, video=True)]},
+        ]
+        chosen = build.pick_section(self.section(), results, NOW, set())
+        self.assertEqual([i["title"] for i in chosen], ["The Wire - Nov 27", "Field report"])
+        self.assertEqual(chosen[0]["video_link"], "https://yt/w27")
+        self.assertEqual(chosen[0]["image"], "https://img/w27.jpg")
+
+
+class RenderPage(unittest.TestCase):
+    def test_titles_and_links_are_escaped(self):
+        html = build.render_item(item('<script>x</script> "quoted"', 'https://a/?q=1&r="2"', 0.2), NOW,
+                                 dt.timedelta(minutes=30))
+        self.assertNotIn("<script>", html)
+        self.assertIn("&lt;script&gt;", html)
+        self.assertIn('href="https://a/?q=1&amp;r=&quot;2&quot;"', html)
+        self.assertIn('class="fresh"', html)
+
+    def test_ages(self):
+        self.assertEqual(build.age(dt.timedelta(minutes=5)), "5m")
+        self.assertEqual(build.age(dt.timedelta(hours=5)), "5h")
+        self.assertEqual(build.age(dt.timedelta(days=3)), "3d")
+
+    def test_whole_page_has_no_leftover_placeholders(self):
+        config = {"site_name": "Test Sheet", "fresh_minutes": 30}
+        sections = [({"title": "One", "column": 1}, [item("x", "https://x", 1)]),
+                    ({"title": "Two", "column": 3}, [])]
+        page = build.render_page(config, [item("Lead", "https://lead", 0.1)], sections, ["Dead Feed"], 3, NOW)
+        self.assertNotIn("{{", page)
+        self.assertIn("Test Sheet", page)
+        self.assertIn("Dead Feed", page)
+        self.assertIn("Nothing new from these sources", page)
+
+
+if __name__ == "__main__":
+    unittest.main()

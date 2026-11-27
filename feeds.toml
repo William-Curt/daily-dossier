@@ -1,0 +1,141 @@
+# The Daily Dossier: what the page shows.
+#
+# Add, remove or move feeds here; the page rebuilds itself from this file.
+# Each feed has a name (printed after its headlines) and the address of its
+# RSS or Atom feed. A YouTube channel's feed address is
+#   https://www.youtube.com/feeds/videos.xml?channel_id=<channel ID, starts with UC>
+#
+# Per section:
+#   column        which of the three columns it sits in (on a phone they stack 1, 2, 3)
+#   max_items     most headlines shown in the section
+#   max_per_feed  most headlines taken from any one feed, so a busy site can't crowd the rest out
+#   max_age_days  older headlines are left out
+#   feature_image show the picture of the newest headline that has one
+#
+# A feed may also set max = N to give fewer headlines than the section's max_per_feed.
+
+site_name = "The Daily Dossier"
+short_name = "Dossier"  # the name under the icon on a phone's home screen
+tagline = "News, intel, philosophy, theology and cars"
+fresh_minutes = 30  # on a first visit, headlines newer than this are red (after that: red = new since your last visit)
+
+[lead]
+# The big headline is Google News's number-one US story at build time;
+# the lines above it are its next stories, in Google's order.
+name = "Google News"
+url = "https://news.google.com/rss?hl=en-US&gl=US&ceid=US:en"
+source_from_title = true  # Google puts the outlet's name at the end of each title
+extra = 4
+
+[[section]]
+title = "Top News"
+column = 1
+max_items = 16
+max_per_feed = 3
+max_age_days = 2
+feeds = [
+  { name = "NPR", url = "https://feeds.npr.org/1001/rss.xml" },
+  { name = "Fox News", url = "https://moxie.foxnews.com/google-publisher/latest.xml" },
+  { name = "NYT", url = "https://rss.nytimes.com/services/xml/rss/nyt/HomePage.xml" },
+  { name = "The Hill", url = "https://thehill.com/news/feed/" },
+  { name = "NY Post", url = "https://nypost.com/feed/" },
+  { name = "Politico", url = "https://rss.politico.com/politics-news.xml" },
+  { name = "Axios", url = "https://api.axios.com/feed/" },
+  { name = "CBS News", url = "https://www.cbsnews.com/latest/rss/main" },
+  { name = "Washington Examiner", url = "https://www.washingtonexaminer.com/feed" },
+]
+
+[[section]]
+title = "World"
+column = 1
+max_items = 10
+max_per_feed = 3
+max_age_days = 2
+feeds = [
+  { name = "BBC", url = "https://feeds.bbci.co.uk/news/world/rss.xml" },
+  { name = "Al Jazeera", url = "https://www.aljazeera.com/xml/rss/all.xml" },
+  { name = "The Guardian", url = "https://www.theguardian.com/world/rss" },
+  { name = "DW", url = "https://rss.dw.com/rdf/rss-en-world" },
+  { name = "France 24", url = "https://www.france24.com/en/rss" },
+]
+
+[[section]]
+title = "S2 Underground"
+column = 2
+max_items = 6
+max_per_feed = 4
+max_age_days = 21
+feature_image = true
+feeds = [
+  { name = "S2 Underground", url = "https://s2underground.com/feed" },
+  { name = "S2 Underground", url = "https://www.youtube.com/feeds/videos.xml?channel_id=UCTq1zHztiV69Ur8t6jco4CQ" },
+]
+
+[[section]]
+title = "OSINT & Defense"
+column = 2
+max_items = 14
+max_per_feed = 3
+max_age_days = 30
+feeds = [
+  { name = "Bellingcat", url = "https://www.bellingcat.com/feed/" },
+  { name = "The War Zone", url = "https://www.twz.com/feed" },
+  { name = "War on the Rocks", url = "https://warontherocks.com/feed/" },
+  { name = "Long War Journal", url = "https://www.longwarjournal.org/feed" },
+  { name = "Breaking Defense", url = "https://breakingdefense.com/feed/" },
+  { name = "Defense One", url = "https://www.defenseone.com/rss/all/" },
+  { name = "The Cipher Brief", url = "https://www.thecipherbrief.com/feed" },
+  { name = "Perun", url = "https://www.youtube.com/feeds/videos.xml?channel_id=UCC3ehuUksTyQ7bbjGntmx3Q", skip_shorts = true },
+  { name = "Ryan McBeth", url = "https://www.youtube.com/feeds/videos.xml?channel_id=UC8URMa1fI4rlaLc-Lhev2fQ", skip_shorts = true },
+  { name = "Task & Purpose", url = "https://www.youtube.com/feeds/videos.xml?channel_id=UCSq3p5NKEtyp5Rjd4ctiEbg", skip_shorts = true },
+]
+
+[[section]]
+title = "Cars"
+column = 2
+max_items = 12
+max_per_feed = 3
+max_age_days = 5
+feeds = [
+  { name = "Jalopnik", url = "https://jalopnik.com/rss" },
+  { name = "The Drive", url = "https://www.thedrive.com/feed" },
+  { name = "Car and Driver", url = "https://www.caranddriver.com/rss/all.xml/" },
+  { name = "Road & Track", url = "https://www.roadandtrack.com/rss/all.xml/" },
+  { name = "Motor1", url = "https://www.motor1.com/rss/news/all/" },
+  { name = "Hagerty", url = "https://www.hagerty.com/media/feed/" },
+  { name = "Autoweek", url = "https://www.autoweek.com/rss/all.xml/" },
+  { name = "Bring a Trailer", url = "https://bringatrailer.com/feed/" },
+]
+
+[[section]]
+title = "Philosophy"
+column = 3
+max_items = 14
+max_per_feed = 3
+max_age_days = 30
+feeds = [
+  { name = "Daily Nous", url = "https://dailynous.com/feed/" },
+  { name = "Aeon", url = "https://aeon.co/feed.rss" },
+  { name = "Stanford Encyclopedia", url = "https://plato.stanford.edu/rss/sep.xml" },
+  { name = "1000-Word Philosophy", url = "https://1000wordphilosophy.com/feed/" },
+  { name = "3 Quarks Daily", url = "https://3quarksdaily.com/feed", max = 1 },
+  { name = "Leiter Reports", url = "https://leiterreports.com/feed/" },
+  { name = "The Point", url = "https://thepointmag.com/feed/" },
+]
+
+[[section]]
+title = "Theology & Religion"
+column = 3
+max_items = 14
+max_per_feed = 3
+max_age_days = 14
+feeds = [
+  { name = "Religion News Service", url = "https://religionnews.com/feed/" },
+  { name = "Christianity Today", url = "https://www.christianitytoday.com/feed/" },
+  { name = "First Things", url = "https://www.firstthings.com/rss" },
+  { name = "Catholic News Agency", url = "https://www.catholicnewsagency.com/rss/news.xml" },
+  { name = "The Pillar", url = "https://www.pillarcatholic.com/feed" },
+  { name = "The Gospel Coalition", url = "https://www.thegospelcoalition.org/feed/" },
+  { name = "Mere Orthodoxy", url = "https://mereorthodoxy.com/feed" },
+  { name = "Word on Fire", url = "https://www.wordonfire.org/feed/" },
+]

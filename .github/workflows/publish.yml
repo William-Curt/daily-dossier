@@ -1,0 +1,46 @@
+# Rebuilds the headline page on GitHub's machines and publishes it with
+# GitHub Pages: every 30 minutes, whenever a change is pushed, and on demand
+# from the repository's Actions tab ("Run workflow").
+name: Build and publish
+
+on:
+  schedule:
+    - cron: "7,37 * * * *"  # :07 and :37 past each hour; GitHub may start scheduled runs a few minutes late
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - name: Run the tests
+        run: python -m unittest
+      - name: Fetch the feeds and write the page
+        run: python build.py
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

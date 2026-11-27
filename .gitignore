@@ -1,0 +1,6 @@
+# Written by build.py on every run; GitHub builds its own copy.
+site/index.html
+site/manifest.webmanifest
+site/*.tmp
+__pycache__/
+.DS_Store
