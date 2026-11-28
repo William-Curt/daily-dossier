@@ -47,6 +47,10 @@ On the page:
 - The big headline is Google News's number-one US story at build time, and
   the lines above it are its next stories.
 - Feeds that failed on the last build are named at the bottom of the page.
+- Ads, shopping deals and sponsored posts are left out when the site labels
+  them (a "Deals" or "Sponsored" tag, or an address under `/shopping/`). If one
+  gets through anyway, add a word from its headline to `skip_titles_containing`
+  in `feeds.toml`.
 
 ## Install it as an app
 

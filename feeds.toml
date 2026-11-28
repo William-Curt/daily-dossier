@@ -19,6 +19,14 @@ short_name = "Dossier"  # the name under the icon on a phone's home screen
 tagline = "News, intel, philosophy, theology and cars"
 fresh_minutes = 30  # on a first visit, headlines newer than this are red (after that: red = new since your last visit)
 
+# Ads, shopping deals and sponsored posts are left out automatically when the
+# site labels them (a "Deals" or "Sponsored" tag, or an address under /shopping/).
+# If one still gets through, add a word or phrase from its headline here;
+# any headline containing it (capitals don't matter) is left out.
+skip_titles_containing = [
+  "Blipshift",  # The Drive's T-shirt sales, which carry no label
+]
+
 [lead]
 # The big headline is Google News's number-one US story at build time;
 # the lines above it are its next stories, in Google's order.

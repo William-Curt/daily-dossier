@@ -20,7 +20,9 @@ import re
 import socket
 import sys
 import tomllib
+import functools
 import urllib.error
+import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -125,6 +127,36 @@ def _item_image(el) -> str | None:
 
 _DATE_FIELDS = ("published", "pubDate", "date", "issued", "updated")  # most to least preferred
 
+# How sites label their ads, shopping deals and paid posts. These were read off
+# the real feeds: NY Post files deals under nypost.com/shopping/..., Fox tags
+# them fox-news/deals or fox-news/commerce, The Drive tags them "Deals",
+# Breaking Defense "Sponsored Content". Only whole tags and whole parts of the
+# address count, so news ABOUT shopping (NYT's "Shopping and Retail" or
+# "E-Commerce" tags) and words like "deal" in a headline are not caught.
+AD_CATEGORIES = {
+    "deals", "shopping", "commerce", "coupons", "affiliate", "advertorial", "promoted",
+    "sponsored", "sponsored content", "sponsored post", "sponsor content",
+    "partner content", "paid content", "paid post", "gift-guide", "holiday-gift-guide",
+}
+AD_PATH_PARTS = {
+    "shopping", "deals", "commerce", "coupons", "affiliate", "advertorial", "brandvoice",
+    "sponsored", "sponsored-content", "partner-content", "paid-content", "paid-post",
+    "gift-guide", "gift-guides", "essentials", "underscored",  # CBS Essentials, CNN Underscored
+}
+
+
+def is_ad(it: dict, skip_words=()) -> bool:
+    for tag in it.get("categories", ()):
+        tag = tag.strip().lower()
+        # Fox's tags are paths ("fox-news/deals/gift"), so check each part too.
+        if tag in AD_CATEGORIES or AD_CATEGORIES.intersection(tag.split("/")):
+            return True
+    path = urllib.parse.urlsplit(it["link"]).path.lower()
+    if AD_PATH_PARTS.intersection(path.split("/")):
+        return True
+    title = it["title"].lower()
+    return any(word.lower() in title for word in skip_words)
+
 
 def parse_feed(data: bytes) -> list[dict]:
     """Return the items of an RSS 1.0/2.0 or Atom feed, in the feed's own order."""
@@ -134,10 +166,15 @@ def parse_feed(data: bytes) -> list[dict]:
         if _local(el.tag) not in ("item", "entry"):
             continue
         fields: dict[str, str] = {}
+        categories = []
         for child in el:
             name = _local(child.tag)
             if name in ("title", *_DATE_FIELDS) and name not in fields:
                 fields[name] = "".join(child.itertext())
+            elif name == "category":  # RSS: <category>Deals</category>; Atom: <category term="Deals"/>
+                value = (child.get("term") or child.text or "").strip()
+                if value:
+                    categories.append(value)
         title = clean_text(fields.get("title", ""))
         link = _item_link(el)
         if not title or not link or not link.startswith(("https://", "http://")):
@@ -147,7 +184,8 @@ def parse_feed(data: bytes) -> list[dict]:
             when = parse_date(fields.get(key))
             if when:
                 break
-        items.append({"title": title, "link": link, "when": when, "image": _item_image(el)})
+        items.append({"title": title, "link": link, "when": when, "image": _item_image(el),
+                      "categories": categories})
     return items
 
 
@@ -163,12 +201,17 @@ def describe(exc: Exception) -> str:
     return f"{type(exc).__name__}: {exc}"
 
 
-def load_feed(feed: dict) -> dict:
-    """Fetch and parse one feed. Never raises: one broken feed must not stop the page."""
+def load_feed(feed: dict, skip_words=()) -> dict:
+    """Fetch and parse one feed, leaving out its ads.
+
+    Never raises: one broken feed must not stop the page."""
     try:
         items = parse_feed(fetch(feed["url"]))
     except Exception as exc:  # network trouble, bad XML, odd servers: skip it this time
-        return {"feed": feed, "items": [], "error": describe(exc)}
+        return {"feed": feed, "items": [], "error": describe(exc), "ads": 0}
+    kept = [it for it in items if not is_ad(it, skip_words)]
+    ads = len(items) - len(kept)
+    items = kept
     for it in items:
         it["source"] = feed["name"]
         it["video"] = feed.get("video", False) or "youtube.com/watch" in it["link"]
@@ -179,7 +222,7 @@ def load_feed(feed: dict) -> dict:
                 it["title"], it["source"] = head, tail
     if feed.get("skip_shorts"):
         items = [it for it in items if "/shorts/" not in it["link"]]
-    return {"feed": feed, "items": items, "error": None}
+    return {"feed": feed, "items": items, "error": None, "ads": ads}
 
 
 # ---------------------------------------------------------------- choosing headlines
@@ -372,15 +415,16 @@ def all_feeds(config: dict) -> list[dict]:
     return feeds
 
 
-def fetch_all(feeds: list[dict]) -> list[dict]:
-    # Fetch in parallel: 40-odd feeds one after another would take minutes.
+def fetch_all(config: dict) -> list[dict]:
+    # Fetch in parallel: 50 feeds one after another would take minutes.
+    load = functools.partial(load_feed, skip_words=tuple(config.get("skip_titles_containing", ())))
     with concurrent.futures.ThreadPoolExecutor(max_workers=12) as pool:
-        return list(pool.map(load_feed, feeds))
+        return list(pool.map(load, all_feeds(config)))
 
 
 def check(config: dict) -> int:
     now = dt.datetime.now(UTC)
-    results = fetch_all(all_feeds(config))
+    results = fetch_all(config)
     bad = 0
     for res in results:
         name = res["feed"]["name"]
@@ -394,15 +438,17 @@ def check(config: dict) -> int:
         first = items[0]["title"][:60] if items else "(no items)"
         status = "ok  " if items else "EMPTY"
         bad += 0 if items else 1
-        print(f"{status}  {name:28} {len(items):3} items, newest {newest:>8}  | {first}")
-    print(f"\n{len(results) - bad} of {len(results)} feeds working")
+        ads = f", {res['ads']} ads left out" if res["ads"] else ""
+        print(f"{status}  {name:28} {len(items):3} items, newest {newest:>8}{ads}  | {first}")
+    print(f"\n{len(results) - bad} of {len(results)} feeds working; "
+          f"{sum(r['ads'] for r in results)} ads left out")
     return 0
 
 
 def build(config: dict) -> int:
     now = dt.datetime.now(UTC).replace(microsecond=0)
     feeds = all_feeds(config)
-    results = fetch_all(feeds)
+    results = fetch_all(config)
     by_index = iter(results)
     seen: set = set()
 
@@ -431,7 +477,8 @@ def build(config: dict) -> int:
     tmp.write_text(render_page(config, lead, sections, failed, len(feeds), now), encoding="utf-8")
     tmp.replace(OUT)  # swap in whole, so a half-written page is never served
     print(f"Wrote {OUT.relative_to(HERE)}: {shown} headlines from {len(feeds) - len(failed)} "
-          f"of {len(feeds)} feeds." + (f" Failed: {', '.join(failed)}" if failed else ""))
+          f"of {len(feeds)} feeds; {sum(r['ads'] for r in results)} ads left out."
+          + (f" Failed: {', '.join(failed)}" if failed else ""))
     return 0
 
 

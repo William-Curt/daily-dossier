@@ -131,6 +131,47 @@ class ParseFeeds(unittest.TestCase):
         self.assertIsNone(build.parse_date(""))
 
 
+class LeaveOutAds(unittest.TestCase):
+    """The markers here are the ones the real feeds used on 27 Nov 2026."""
+
+    def ad(self, title="Headline", link="https://site.example/news/story", categories=()):
+        return build.is_ad({"title": title, "link": link, "categories": list(categories)},
+                           skip_words=("Blipshift",))
+
+    def test_marked_ads_are_caught(self):
+        self.assertTrue(self.ad(link="https://nypost.com/shopping/black-friday-headphones-deals-2026/"))
+        self.assertTrue(self.ad(link="https://nypost.com/2026/11/27/shopping/save-75-with-vpn/"))
+        self.assertTrue(self.ad(categories=["fnc", "fox-news/health", "fox-news/columns/holiday-gift-guide"]))
+        self.assertTrue(self.ad(categories=["fox-news/deals/gift"]))
+        self.assertTrue(self.ad(categories=["News", "Accessories", "Deals", "The Garage"]))  # The Drive
+        self.assertTrue(self.ad(categories=["Sponsored Content"]))  # Breaking Defense
+        self.assertTrue(self.ad(title="Hit the Gas on Holiday Shopping With Our Final BLIPSHIFT Sale"))
+
+    def test_news_about_shopping_and_deals_is_kept(self):
+        self.assertFalse(self.ad(title="Black Friday Deals and Holiday Sales Are Big Money for Influencers",
+                                 categories=["Advertising and Marketing", "E-Commerce", "Shopping and Retail", "Gifts"]))
+        self.assertFalse(self.ad(title="BAE Hägglunds lands record $6B deal for 400+ CV90s"))
+        self.assertFalse(self.ad(link="https://www.caranddriver.com/shopping-advice/a74532122/gooseneck-hitch-explained/"))
+        self.assertFalse(self.ad(title="At $17,000, Is This LS-Swapped 2001 BMW M3 A Black Friday Bargain?",
+                                 categories=["News", "Nice Price or No Dice"]))
+
+    def test_load_feed_leaves_ads_out_and_counts_them(self):
+        original = build.fetch
+        build.fetch = lambda url: (
+            b'<rss><channel>'
+            b'<item><title>Real story</title><link>https://nypost.com/2026/11/27/us-news/real/</link></item>'
+            b'<item><title>50% off boots</title><link>https://nypost.com/shopping/boots/</link></item>'
+            b'<item><title>Gift ideas</title><link>https://foxnews.com/health/gifts</link>'
+            b'<category>fox-news/deals</category></item>'
+            b'</channel></rss>')
+        try:
+            res = build.load_feed({"name": "Paper", "url": "https://x"})
+        finally:
+            build.fetch = original
+        self.assertEqual([i["title"] for i in res["items"]], ["Real story"])
+        self.assertEqual(res["ads"], 2)
+
+
 class PickHeadlines(unittest.TestCase):
     def section(self, **kw):
         return {"title": "T", "max_items": 10, "max_per_feed": 2, "max_age_days": 2, **kw}
