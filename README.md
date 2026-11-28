@@ -58,7 +58,9 @@ On the page:
 - The Economy & Stability tiles come from FRED (St. Louis Fed) at each
   rebuild; each shows the date its figure refers to. They are listed under
   `[[indicator]]` in `feeds.toml`.
-- A picture saved as `site/backdrop.jpg` is shown faded behind the page.
+- A picture saved as `site/backdrop.jpg` is shown faded, in black and white, behind the page.
+  It is Johann Georg Melchior Schmidtner's *Mary, Untier of Knots* (c. 1700, St. Peter am Perlach,
+  Augsburg), public domain, from Wikimedia Commons (`File:Mary-Untier-of-Knots-1.jpg`), cropped from its frame.
 - Ads, shopping deals and sponsored posts are left out when the site labels
   them (a "Deals" or "Sponsored" tag, or an address under `/shopping/`). If one
   gets through anyway, add a word from its headline to `skip_titles_containing`

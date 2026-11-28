@@ -59,13 +59,16 @@ ticker = [
   { symbol = "TVC:USOIL", title = "Oil · WTI" },
   { symbol = "TVC:UKOIL", title = "Oil · Brent" },
   { symbol = "BITSTAMP:BTCUSD", title = "Bitcoin" },
-  # world stock markets and currencies
-  { symbol = "TVC:SX5E", title = "Euro Stoxx 50" },
-  { symbol = "TVC:UKX", title = "FTSE 100" },
-  { symbol = "TVC:DEU40", title = "DAX" },
-  { symbol = "TVC:NI225", title = "Nikkei 225" },
-  { symbol = "TVC:HSI", title = "Hang Seng" },
-  { symbol = "TVC:SHCOMP", title = "Shanghai" },
+  # world stock markets and currencies. TradingView won't show the TVC: (or
+  # INDEX:UKX) versions of these in an embedded ticker (a red "!", tested
+  # 28 Nov 2026), so most are brokers' live quotes that track the index
+  # closely; Shanghai is the exchange's own figure, updated at its close.
+  { symbol = "FOREXCOM:EU50", title = "Euro Stoxx 50" },
+  { symbol = "PEPPERSTONE:UK100", title = "FTSE 100" },
+  { symbol = "PEPPERSTONE:GER40", title = "DAX" },
+  { symbol = "PEPPERSTONE:JPN225", title = "Nikkei 225" },
+  { symbol = "PEPPERSTONE:HK50", title = "Hang Seng" },
+  { symbol = "SSE:000001", title = "Shanghai" },
   { symbol = "FX_IDC:EURUSD", title = "EUR/USD" },
   { symbol = "FX_IDC:USDJPY", title = "USD/JPY" },
   { symbol = "FX_IDC:USDCNY", title = "USD/CNY" },

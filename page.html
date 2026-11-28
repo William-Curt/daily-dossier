@@ -92,23 +92,26 @@ li.fresh a:not(:visited) { color: var(--red); }
 a.tag { margin: 0 0 0 0.4em; text-decoration: none; }
 a.tag:hover { background: var(--red); color: var(--paper); }
 
-/* The faded picture behind the page (site/backdrop.jpg). It stays put while
-   the headlines scroll over it. "multiply" lets its white paper vanish into the
-   white page; in dark mode it is inverted to light lines and "screen" lets its
-   now-dark paper vanish into the dark page. */
+/* The faded picture behind the page (site/backdrop.jpg): Schmidtner's
+   "Mary, Untier of Knots" (c. 1700, St. Peter am Perlach, Augsburg; public
+   domain, from Wikimedia Commons), shown in black and white. The box has the
+   painting's own shape, so the soft oval fade at its edges also hides the
+   arched top of its frame. It stays put while the headlines scroll over it. */
 .backdrop {
-  position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  position: fixed; z-index: -1; pointer-events: none;
+  top: 0; left: 50%; transform: translateX(-50%);
+  height: 100vh; aspect-ratio: 756 / 1316; max-width: 100vw;
   background: url("backdrop.jpg") center / contain no-repeat;
   opacity: var(--backdrop-opacity);
-  /* The stencil's paper is light grey, not white; raising the contrast turns it
-     pure white so no rectangle shows around the picture. */
-  filter: grayscale(1) brightness(1.12) contrast(1.6);
+  filter: grayscale(1);
+  -webkit-mask-image: radial-gradient(closest-side, #000 65%, transparent 100%);
+  mask-image: radial-gradient(closest-side, #000 65%, transparent 100%);
   mix-blend-mode: multiply;
 }
-:root { --backdrop-opacity: 0.13; }
+:root { --backdrop-opacity: 0.15; }
 @media (prefers-color-scheme: dark) {
-  .backdrop { filter: grayscale(1) brightness(1.12) contrast(1.6) invert(1); mix-blend-mode: screen; }
-  :root { --backdrop-opacity: 0.11; }
+  .backdrop { mix-blend-mode: normal; }
+  :root { --backdrop-opacity: 0.3; }   /* a dark painting on a dark page needs more */
 }
 
 /* Top of the sheet */
