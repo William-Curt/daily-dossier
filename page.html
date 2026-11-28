@@ -208,6 +208,11 @@ section h2 {
   padding: 0; border: 2px solid var(--ink); background: var(--paper); color: var(--ink);
 }
 #claude::backdrop { background: rgba(0, 0, 0, 0.6); }
+/* Only the answer scrolls; the controls and status line stay in view.
+   ([open] matters: a closed dialog must stay display: none.) */
+#claude[open] { display: flex; flex-direction: column; overflow: hidden; }
+#claude .claude-out { flex: 1 1 auto; min-height: 0; overflow-y: auto; max-width: none; }
+#claude .claude-out > * { max-width: 80ch; }
 .claude-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.7rem; padding: 0.7rem 0.9rem; border-bottom: 1px solid var(--rule); }
 .claude-title { flex: 1 1 12rem; margin: 0; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; }
 .claude-bar label { display: flex; align-items: center; gap: 0.35rem; font-size: 0.7rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
