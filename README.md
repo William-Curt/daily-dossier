@@ -75,6 +75,23 @@ Once the page is online:
 It opens in its own window, refreshes itself when you come back to it after
 10 minutes, and shows the last headlines it loaded when there is no signal.
 
+## The Mac app
+
+`sh mac/build_app.sh` builds `The Vigil.app` and puts it in your
+Applications folder (the one in your home folder). Drag it to the Dock.
+
+- One window, two pages: **Headlines** (this site) and **Situation Map**
+  (monitor-the-situation.com), switched from the toolbar, with ⌘1 / ⌘2, or ⌃Tab.
+  Both stay loaded, so the map keeps its place. ⌘R reloads the page you're on.
+- Headlines open in your normal browser; videos play inside the app.
+- **Intel summary** and **Reading list** (under the date) ask Claude for an
+  S2-style intel update of everything gathered, or reading suggestions tied to
+  the news. They default to Opus 5.5 at high effort; the panel's menus change
+  that. They run Claude Code's command-line tool (`claude`) with your own Claude
+  sign-in and no tools, so they count toward your Claude plan's usage. Sign
+  the tool in once with `claude auth login`. The instructions Claude gets are in
+  `prompts.toml`.
+
 ## Things to know about GitHub
 
 - GitHub pauses scheduled runs in a public repository after 60 days without

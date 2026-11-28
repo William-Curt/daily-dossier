@@ -113,6 +113,11 @@ a.tag:hover { background: var(--red); color: var(--paper); }
 
 /* Top of the sheet */
 .ticker { margin: 0 0 1rem; border-bottom: 1px solid var(--rule); }
+/* The ticker's frame holds TradingView's page, which declares no colour scheme.
+   If the frame were marked dark like the rest of the page, browsers would paint
+   it an opaque white; marked "normal" it stays see-through, and the widget
+   draws its own dark text colours. */
+.ticker iframe { color-scheme: normal; }
 .ticker:empty { display: none; }
 .ticker-credit { margin: 0; text-align: right; font-size: 0.66rem; letter-spacing: 0.04em; color: var(--muted); }
 .ticker-credit a { color: inherit; }
@@ -189,6 +194,38 @@ section h2 {
 }
 .feature:hover .play { background: var(--red); }
 
+/* The Claude buttons (Mac app only) and their panel */
+.ask { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.6rem; margin: 0.9rem 0 0.2rem; }
+.ask button, .claude-bar button, .claude-bar select {
+  padding: 0.45rem 0.8rem; cursor: pointer;
+  border: 2px solid var(--ink); background: var(--paper); color: var(--ink);
+  font: 700 0.78rem/1 var(--type); letter-spacing: 0.08em; text-transform: uppercase;
+}
+.ask button:hover, .claude-bar button:hover { background: var(--ink); color: var(--paper); }
+.ask button:focus-visible, .claude-bar button:focus-visible, .claude-bar select:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
+#claude {
+  width: min(900px, calc(100vw - 32px)); max-width: none; max-height: calc(100vh - 48px);
+  padding: 0; border: 2px solid var(--ink); background: var(--paper); color: var(--ink);
+}
+#claude::backdrop { background: rgba(0, 0, 0, 0.6); }
+.claude-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.7rem; padding: 0.7rem 0.9rem; border-bottom: 1px solid var(--rule); }
+.claude-title { flex: 1 1 12rem; margin: 0; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; }
+.claude-bar label { display: flex; align-items: center; gap: 0.35rem; font-size: 0.7rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.claude-bar select { padding: 0.35rem 0.4rem; text-transform: none; letter-spacing: 0; font-weight: 400; }
+.claude-status { margin: 0; padding: 0.5rem 0.9rem; font-size: 0.78rem; color: var(--muted); font-variant-numeric: tabular-nums; border-bottom: 1px solid var(--rule); }
+.claude-status.error { color: var(--bad); }
+.claude-out { padding: 0.9rem 1.1rem 1.4rem; line-height: 1.5; max-width: 80ch; }
+.claude-out h3, .claude-out h4 { margin: 1.2rem 0 0.4rem; font-size: 1rem; }
+.claude-out p { margin: 0 0 0.75rem; }
+.claude-out ul, .claude-out ol { display: block; margin: 0 0 0.75rem; padding-left: 1.3rem; }
+.claude-out ul { list-style: disc; }
+.claude-out ol { list-style: decimal; }
+.claude-out li { margin: 0 0 0.3rem; }
+.claude-out .wire { margin: 0 0 0.35rem; font-weight: 700; letter-spacing: 0.02em; }
+.claude-out .wire-head { margin: 1.1rem 0 0.5rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; }
+.claude-out .analyst { padding-left: 0.8rem; border-left: 3px solid var(--rule); font-style: italic; }
+.claude-out a { font-weight: 400; }
+
 /* The page's own video player */
 #player {
   width: min(1000px, calc(100vw - 32px)); max-width: none;
@@ -261,6 +298,10 @@ section { scroll-margin-top: max(12px, env(safe-area-inset-top, 0px)); }
   <header class="masthead">
     <h1>{{SITE_NAME}}</h1>
     <p class="dateline" id="dateline">Updated {{UPDATED_TEXT}}</p>
+    <div class="ask" id="ask" hidden>
+      <button type="button" id="ask-summary" data-task="summary">Intel summary</button>
+      <button type="button" id="ask-reading" data-task="reading">Reading list</button>
+    </div>
     <nav class="jump" aria-label="Sections">{{NAV}}</nav>
   </header>
   <main class="columns">{{ECONOMY}}{{COLUMNS}}</main>
@@ -269,6 +310,33 @@ section { scroll-margin-top: max(12px, env(safe-area-inset-top, 0px)); }
     {{FAILED}}
   </footer>
 </div>
+<dialog id="claude" aria-label="Claude">
+  <div class="claude-bar">
+    <p class="claude-title" id="claude-title">Claude</p>
+    <label for="claude-model">Model
+      <select id="claude-model">
+        <option value="claude-opus-5-5" selected>Opus 5.5</option>
+        <option value="claude-fable-5-2">Fable 5.2</option>
+        <option value="claude-sonnet-5-5">Sonnet 5.5</option>
+        <option value="claude-haiku-5-5">Haiku 5.5</option>
+      </select>
+    </label>
+    <label for="claude-effort">Effort
+      <select id="claude-effort">
+        <option value="low">Low</option>
+        <option value="medium">Medium</option>
+        <option value="high" selected>High</option>
+        <option value="xhigh">Extra high</option>
+        <option value="max">Max</option>
+      </select>
+    </label>
+    <button type="button" id="claude-run">Run again</button>
+    <button type="button" id="claude-copy">Copy</button>
+    <button type="button" id="claude-close">Close</button>
+  </div>
+  <p class="claude-status" id="claude-status"></p>
+  <article class="claude-out" id="claude-out"></article>
+</dialog>
 <dialog id="player" aria-label="Video player">
   <div class="player-bar">
     <p class="player-title" id="player-title"></p>
@@ -369,6 +437,113 @@ section { scroll-margin-top: max(12px, env(safe-area-inset-top, 0px)); }
     }
   } catch (e) { /* no ticker; the headlines still work */ }
 
+  // The Claude buttons. Only the Mac app can run Claude (it hands the request
+  // to the claude command-line tool), so the buttons appear only inside it.
+  var bridge = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.vigil;
+  var panel = document.getElementById("claude");
+  var out = document.getElementById("claude-out");
+  var statusLine = document.getElementById("claude-status");
+  var run = { id: 0, task: null, text: "", started: 0, timer: null, done: true };
+  var modelNames = { "claude-opus-5-5": "Opus 5.5", "claude-fable-5-2": "Fable 5.2",
+                     "claude-sonnet-5-5": "Sonnet 5.5", "claude-haiku-5-5": "Haiku 5.5" };
+
+  function escapeHtml(s) {
+    return s.replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+  // Claude's answer can quote text from outside websites, so everything is
+  // escaped first and only https links are turned back into links.
+  function inline(s) {
+    s = escapeHtml(s);
+    s = s.replace(/\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+    s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    s = s.replace(/(^|[^*\w])\*([^*\n]+)\*(?!\w)/g, "$1<em>$2</em>");
+    return s;
+  }
+  function renderMarkdown(text) {
+    var html = [], list = null;
+    function closeList() { if (list) { html.push("</" + list + ">"); list = null; } }
+    text.split("\n").forEach(function (raw) {
+      var line = raw.trim(), m;
+      if (!line) { closeList(); return; }
+      if ((m = line.match(/^#{1,4}\s+(.*)$/))) { closeList(); html.push("<h3>" + inline(m[1]) + "</h3>"); return; }
+      if ((m = line.match(/^[-*]\s+(.*)$/)) && !/^-[^-\s].*-$/.test(line)) {
+        if (list !== "ul") { closeList(); html.push("<ul>"); list = "ul"; }
+        html.push("<li>" + inline(m[1]) + "</li>"); return;
+      }
+      if ((m = line.match(/^\d+[.)]\s+(.*)$/))) {
+        if (list !== "ol") { closeList(); html.push("<ol>"); list = "ol"; }
+        html.push("<li>" + inline(m[1]) + "</li>"); return;
+      }
+      closeList();
+      if (/^\/\/.*\/\/$/.test(line) || /^-{3,}.*-{3,}$/.test(line)) { html.push('<p class="wire">' + inline(line) + "</p>"); return; }
+      if (/^-[^-].*-$/.test(line)) { html.push('<p class="wire-head">' + inline(line) + "</p>"); return; }
+      if (/^analyst comments?:/i.test(line)) { html.push('<p class="analyst">' + inline(line) + "</p>"); return; }
+      html.push("<p>" + inline(line) + "</p>");
+    });
+    closeList();
+    return html.join("");
+  }
+  function clock(ms) {
+    var s = Math.floor(ms / 1000);
+    return Math.floor(s / 60) + ":" + ("0" + (s % 60)).slice(-2);
+  }
+  function setStatus(text, isError) {
+    statusLine.textContent = text;
+    statusLine.classList.toggle("error", !!isError);
+  }
+  function startRun(task) {
+    var model = document.getElementById("claude-model").value;
+    var effort = document.getElementById("claude-effort").value;
+    if (!run.done) bridge.postMessage({ kind: "cancel", id: run.id });
+    clearInterval(run.timer);
+    run = { id: run.id + 1, task: task, text: "", started: Date.now(), timer: null, done: false };
+    document.getElementById("claude-title").textContent =
+      document.querySelector('.ask [data-task="' + task + '"]').textContent;
+    out.innerHTML = "";
+    var label = modelNames[model] + ", " + effort + " effort";
+    setStatus("Asking Claude (" + label + ")… 0:00");
+    run.timer = setInterval(function () {
+      if (!run.done) setStatus("Asking Claude (" + label + ")… " + clock(Date.now() - run.started) +
+        (run.text ? "" : " · it reads everything first, so the first words can take a minute"));
+    }, 1000);
+    if (!panel.open) panel.showModal();
+    bridge.postMessage({ kind: "run", id: run.id, task: task, model: model, effort: effort });
+  }
+  // The Mac app calls this with each piece of the answer as it arrives.
+  window.vigilClaude = function (msg) {
+    if (!msg || msg.id !== run.id) return; // a reply to a run that was replaced
+    if (msg.type === "delta") {
+      run.text += msg.text;
+      out.innerHTML = renderMarkdown(run.text);
+    } else if (msg.type === "done") {
+      if (!run.text && msg.text) { run.text = msg.text; out.innerHTML = renderMarkdown(run.text); }
+      run.done = true; clearInterval(run.timer);
+      setStatus("Done in " + clock(Date.now() - run.started) + " · " + (modelNames[msg.model] || msg.model || "") +
+        (msg.effort ? ", " + msg.effort + " effort" : "") + " · from headlines gathered " + (msg.built || ""));
+    } else if (msg.type === "error") {
+      run.done = true; clearInterval(run.timer);
+      setStatus(msg.message || "Something went wrong.", true);
+    }
+  };
+  if (bridge) {
+    document.getElementById("ask").hidden = false;
+    document.querySelectorAll(".ask button").forEach(function (b) {
+      b.addEventListener("click", function () { startRun(b.dataset.task); });
+    });
+    document.getElementById("claude-run").addEventListener("click", function () { if (run.task) startRun(run.task); });
+    document.getElementById("claude-copy").addEventListener("click", function () {
+      var done = function () { setStatus("Copied."); };
+      if (navigator.clipboard) navigator.clipboard.writeText(run.text).then(done, function () {});
+    });
+    document.getElementById("claude-close").addEventListener("click", function () { panel.close(); });
+    panel.addEventListener("close", function () {
+      if (!run.done) { bridge.postMessage({ kind: "cancel", id: run.id }); run.done = true; }
+      clearInterval(run.timer);
+    });
+  }
+
   // Videos play here, in the page's own player, instead of sending you to
   // YouTube. A Cmd- or Ctrl-click still opens YouTube in the browser.
   var player = document.getElementById("player");
@@ -390,7 +565,7 @@ section { scroll-margin-top: max(12px, env(safe-area-inset-top, 0px)); }
   });
 
   document.addEventListener("visibilitychange", function () {
-    if (player.open) return; // never reload under a video that is playing
+    if (player.open || panel.open) return; // never reload under a video or an answer you're reading
     if (document.visibilityState === "visible" && Date.now() - loadedAt > 10 * 60000) location.reload();
   });
 

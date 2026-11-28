@@ -306,6 +306,27 @@ class Topics(unittest.TestCase):
         self.assertEqual([i["title"] for i in pop[0]["items"]], ["NFL star traded"])
 
 
+class ClaudeMaterial(unittest.TestCase):
+    def test_summaries_are_short_plain_text(self):
+        self.assertEqual(build._short("<ol><li>CBS News</li><li>U.S. strikes vessel</li></ol>"),
+                         "CBS News U.S. strikes vessel")
+        long = "word " * 100
+        cut = build._short(long, limit=30)
+        self.assertTrue(cut.endswith("…") and len(cut) <= 31 and not cut[:-1].endswith(" "))
+
+    def test_digest_has_sections_links_and_figures(self):
+        story = item("Senate passes defense bill", "https://news/a", 2)
+        story["summary"] = "The bill funds the Navy."
+        ind = {"name": "Unemployment rate", "format": "percent", "decimals": 1, "frequency": "monthly", "note": "n"}
+        rows = [(dt.date(2026, 9, 1), 4.2), (dt.date(2026, 10, 1), 4.1)]
+        text = build.digest_text([], [({"title": "Top News"}, [story]), ({"title": "Empty"}, [])],
+                                 [{"ind": ind, "rows": rows, "error": None}], NOW)
+        self.assertIn("gathered 2026-11-27 18:00 UTC", text)
+        self.assertIn("## Top News\n- Senate passes defense bill (Src, 2h ago) https://news/a\n  The bill funds the Navy.", text)
+        self.assertNotIn("## Empty", text)
+        self.assertIn("Unemployment rate: 4.1% (Oct 2026); previous 4.2% (Sep 2026)", text)
+
+
 class EconomyTiles(unittest.TestCase):
     def test_fred_csv_skips_blank_days(self):
         rows = build.parse_fred_csv(b"observation_date,T10Y2Y\n2026-11-25,0.24\n2026-11-26,\n2026-11-27,-0.05\n")

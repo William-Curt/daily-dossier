@@ -4,3 +4,5 @@ site/manifest.webmanifest
 site/*.tmp
 __pycache__/
 .DS_Store
+site/ask.json
+mac/build/

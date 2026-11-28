@@ -168,7 +168,7 @@ def parse_feed(data: bytes) -> list[dict]:
         categories = []
         for child in el:
             name = _local(child.tag)
-            if name in ("title", *_DATE_FIELDS) and name not in fields:
+            if name in ("title", "description", "summary", *_DATE_FIELDS) and name not in fields:
                 fields[name] = "".join(child.itertext())
             elif name == "category":  # RSS: <category>Deals</category>; Atom: <category term="Deals"/>
                 value = (child.get("term") or child.text or "").strip()
@@ -184,8 +184,18 @@ def parse_feed(data: bytes) -> list[dict]:
             if when:
                 break
         items.append({"title": title, "link": link, "when": when, "image": _item_image(el),
-                      "categories": categories})
+                      "categories": categories, "summary": _short(fields.get("description") or fields.get("summary"))})
     return items
+
+
+def _short(text: str | None, limit: int = 300) -> str:
+    """A feed's own one-paragraph summary of an item, as plain text, cut at a word.
+    It goes to Claude with the headline; the page itself never shows it."""
+    # A space where each tag was, so "<li>CBS News</li><li>U.S. strikes" doesn't run together.
+    text = clean_text(_TAG_RE.sub(" ", html.unescape(html.unescape(text or ""))))
+    if len(text) <= limit:
+        return text
+    return text[:limit].rsplit(" ", 1)[0] + "…"
 
 
 def describe(exc: Exception) -> str:
@@ -657,6 +667,57 @@ def render_economy(indicators: list[dict]) -> str:
             'rebuild. Green and orange mark changes usually read as better or worse.</p></section>')
 
 
+# ---------------------------------------------------------------- material for the Claude buttons
+
+PROMPTS = HERE / "prompts.toml"
+
+
+def digest_text(lead: list[dict], sections: list, indicators: list[dict], now: dt.datetime) -> str:
+    """Everything the page gathered, as plain text for Claude: one line per
+    headline (outlet, age, link) with the outlet's own summary under it."""
+    def line(it: dict) -> str:
+        when = f"{age(now - it['when'])} ago" if it["when"] else "undated"
+        text = f"- {it['title']} ({it['source']}, {when}) {it['link']}"
+        if it.get("video"):
+            text += " [video]"
+        if it.get("summary") and it["summary"] != it["title"]:
+            text += f"\n  {it['summary']}"
+        return text
+
+    out = [f"The Vigil, gathered {now:%Y-%m-%d %H:%M} UTC.", ""]
+    if lead:
+        out += ["## Leading stories (in Google News's order)", *map(line, lead), ""]
+    for section, items in sections:
+        if items:
+            out += [f"## {section['title']}", *map(line, items), ""]
+    good = [res for res in indicators if not res["error"]]
+    if good:
+        out.append("## Economic indicators (FRED, St. Louis Fed)")
+        for res in good:
+            ind, freq = res["ind"], res["ind"].get("frequency", "monthly")
+            (prev_date, prev), (date, value) = res["rows"][-2], res["rows"][-1]
+            out.append(f"- {ind['name']}: {format_value(value, ind)} ({_date_label(date, freq)}); "
+                       f"previous {format_value(prev, ind)} ({_date_label(prev_date, freq)}). {ind.get('note', '')}")
+        out.append("")
+    return "\n".join(out)
+
+
+def write_ask(digest: str, now: dt.datetime) -> None:
+    """site/ask.json: the material plus the instructions for each Claude button.
+    The Mac app fetches it when a button is pressed (see mac/main.swift)."""
+    if not PROMPTS.exists():
+        return
+    prompts = tomllib.loads(PROMPTS.read_text(encoding="utf-8"))
+    data = {
+        "built": _iso(now),
+        "model": prompts.get("model", "claude-opus-5-5"),
+        "effort": prompts.get("effort", "high"),
+        "tasks": prompts.get("task", {}),
+        "digest": digest,
+    }
+    (OUT.parent / "ask.json").write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+
+
 def write_manifest(config: dict) -> None:
     """The web app manifest tells a phone or computer how to install the page as
     an app: its name, icon, and that it opens in its own window."""
@@ -775,6 +836,7 @@ def build(config: dict) -> int:
     write_manifest(config)
     tmp = OUT.with_suffix(".tmp")
     indicators = fetch_indicators(config, now.date())
+    write_ask(digest_text(lead, sections, indicators, now), now)
     tmp.write_text(render_page(config, lead, sections, failed, feed_count, now, indicators), encoding="utf-8")
     tmp.replace(OUT)  # swap in whole, so a half-written page is never served
     print(f"Wrote {OUT.relative_to(HERE)}: {shown} headlines from {feed_count} feeds"
