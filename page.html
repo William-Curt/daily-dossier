@@ -26,6 +26,8 @@
   --rule: #d8dbe0;
   --red: #c4161c;
   --visited: #7d7486;
+  --good: #1d7a3a;   /* a change usually read as better */
+  --bad: #b25400;    /* ...or worse: orange, because red already means "new" */
   --type: "Courier Prime", "Courier New", Courier, monospace;
   color-scheme: light;
 }
@@ -37,6 +39,8 @@
     --rule: #2b2f35;
     --red: #ff5f57;
     --visited: #a59cb0;
+    --good: #57c27a;
+    --bad: #f0954a;
     color-scheme: dark;
   }
 }
@@ -88,7 +92,27 @@ li.fresh a:not(:visited) { color: var(--red); }
 a.tag { margin: 0 0 0 0.4em; text-decoration: none; }
 a.tag:hover { background: var(--red); color: var(--paper); }
 
+/* The faded picture behind the page (site/backdrop.jpg). It stays put while
+   the headlines scroll over it. "multiply" lets its white paper vanish into the
+   white page; in dark mode it is inverted to light lines and "screen" lets its
+   now-dark paper vanish into the dark page. */
+.backdrop {
+  position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background: url("backdrop.jpg") center / contain no-repeat;
+  opacity: var(--backdrop-opacity);
+  mix-blend-mode: multiply;
+}
+:root { --backdrop-opacity: 0.13; }
+@media (prefers-color-scheme: dark) {
+  .backdrop { filter: invert(1); mix-blend-mode: screen; }
+  :root { --backdrop-opacity: 0.11; }
+}
+
 /* Top of the sheet */
+.ticker { margin: 0 0 1rem; border-bottom: 1px solid var(--rule); }
+.ticker:empty { display: none; }
+.ticker-credit { margin: 0; text-align: right; font-size: 0.66rem; letter-spacing: 0.04em; color: var(--muted); }
+.ticker-credit a { color: inherit; }
 .stale { margin: 0 0 1rem; padding: 0.5rem 0.75rem; border: 1px solid var(--red); color: var(--red); font-size: 0.85rem; }
 .strip { max-width: 46rem; }
 .strip ul { gap: 0.55rem; }
@@ -121,6 +145,24 @@ a.tag:hover { background: var(--red); color: var(--paper); }
 
 .jump { display: none; }
 
+/* Economy & stability tiles */
+.economy { grid-column: 1 / -1; } /* a full-width band above the three columns */
+.tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 1.4rem 1.6rem; }
+.tile { display: grid; align-content: start; gap: 0.2rem; min-width: 0; }
+.tile p { margin: 0; }
+.tile-label { font-size: 0.74rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+.tile-value { font-size: 1.6rem; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.tile-delta { font-size: 0.78rem; font-variant-numeric: tabular-nums; color: var(--muted); }
+.tile-delta.good { color: var(--good); }
+.tile-delta.bad { color: var(--bad); }
+.spark { display: block; width: 100%; max-width: 100%; height: 30px; margin: 0.25rem 0 0.15rem; overflow: visible; }
+.spark polyline { fill: none; stroke: var(--muted); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.spark circle { fill: var(--red); }
+.spark .zero { stroke: var(--rule); stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+.tile-note { font-size: 0.7rem; line-height: 1.35; color: var(--muted); }
+.tile-date { color: var(--ink); }
+.economy-source { margin: 1rem 0 0; font-size: 0.7rem; color: var(--muted); }
+
 /* Columns */
 .columns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2.6rem; align-items: start; }
 .col { display: grid; gap: 2.2rem; min-width: 0; }
@@ -132,13 +174,46 @@ section h2 {
   letter-spacing: 0.14em;
   text-transform: uppercase;
 }
-.feature { display: block; margin-bottom: 0.9rem; }
+.feature { display: block; position: relative; margin-bottom: 0.9rem; }
+.play {
+  position: absolute; left: 50%; top: 50%;
+  width: 64px; height: 64px; margin: -32px 0 0 -32px;
+  border-radius: 50%; background: rgba(0, 0, 0, 0.68); /* sits on the picture, same in both themes */
+}
+.play::after {
+  content: ""; position: absolute; left: 25px; top: 20px;
+  border-left: 19px solid #fff; border-top: 12px solid transparent; border-bottom: 12px solid transparent;
+}
+.feature:hover .play { background: var(--red); }
+
+/* The page's own video player */
+#player {
+  width: min(1000px, calc(100vw - 32px)); max-width: none;
+  padding: 0; border: 2px solid var(--ink);
+  background: var(--paper); color: var(--ink);
+}
+#player::backdrop { background: rgba(0, 0, 0, 0.75); }
+.player-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; padding: 0.6rem 0.8rem; }
+.player-title { flex: 1 1 16rem; min-width: 0; margin: 0; font-weight: 700; }
+.player-bar a { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.06em; }
+#player-close {
+  padding: 0.45rem 0.8rem; border: 0; cursor: pointer;
+  background: var(--ink); color: var(--paper);
+  font: 700 0.8rem/1 var(--type); letter-spacing: 0.08em; text-transform: uppercase;
+}
+#player-close:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
+.player-frame { aspect-ratio: 16 / 9; max-width: 100%; background: #000; }
+.player-frame iframe { display: block; width: 100%; height: 100%; border: 0; }
 .feature img { display: block; width: 100%; max-width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; border: 1px solid var(--rule); }
 .empty { margin: 0; color: var(--muted); font-style: italic; }
 footer { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--rule); color: var(--muted); font-size: 0.78rem; }
 footer p { margin: 0 0 0.4rem; max-width: 70ch; }
 
+@media (max-width: 1100px) {
+  .tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
 @media (max-width: 960px) {
+  .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .columns .col:nth-child(3) { grid-column: 1 / -1; }
 }
@@ -146,6 +221,13 @@ footer p { margin: 0 0 0.4rem; max-width: 70ch; }
   body { font-size: 1.02rem; }
   .columns { grid-template-columns: minmax(0, 1fr); gap: 2.2rem; }
   .leadbox { margin: 1.4rem 0 1.2rem; }
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.2rem 1.2rem; }
+  /* On a phone the headlines of column 1 (Top News, World) come first, then the tiles. */
+  .columns > .col:nth-of-type(1) { order: 1; }
+  .columns > .economy { order: 2; }
+  .columns > .col:nth-of-type(2) { order: 3; }
+  .columns > .col:nth-of-type(3) { order: 4; }
+  .tile-value { font-size: 1.35rem; }
   .jump {
     display: flex;
     flex-wrap: wrap;
@@ -166,7 +248,10 @@ section { scroll-margin-top: max(12px, env(safe-area-inset-top, 0px)); }
 </style>
 </head>
 <body data-built="{{UPDATED_ISO}}" data-fresh-minutes="{{FRESH_MINUTES}}">
+{{BACKDROP}}
 <div class="page">
+  <div class="ticker tradingview-widget-container" id="ticker" aria-label="Live market prices"></div>
+  <script type="application/json" id="ticker-symbols">{{TICKER_JSON}}</script>
   <p class="stale" id="stale" hidden></p>
   <div class="strip">{{STRIP}}</div>
   <div class="leadbox">{{LEAD}}</div>
@@ -175,12 +260,23 @@ section { scroll-margin-top: max(12px, env(safe-area-inset-top, 0px)); }
     <p class="dateline" id="dateline">Updated {{UPDATED_TEXT}}</p>
     <nav class="jump" aria-label="Sections">{{NAV}}</nav>
   </header>
-  <main class="columns">{{COLUMNS}}</main>
+  <main class="columns">{{ECONOMY}}{{COLUMNS}}</main>
   <footer>
     <p>Rebuilt every 30 minutes from {{FEED_COUNT}} feeds. Red headlines are new since you last opened this page on this device (counting back at most 2 hours; on a first visit, under {{FRESH_MINUTES}} minutes old). Headlines you have opened turn grey.</p>
     {{FAILED}}
   </footer>
 </div>
+<dialog id="player" aria-label="Video player">
+  <div class="player-bar">
+    <p class="player-title" id="player-title"></p>
+    <a id="player-youtube" href="https://www.youtube.com/" target="_blank" rel="noopener">Open on YouTube</a>
+    <button type="button" id="player-close">Close</button>
+  </div>
+  <div class="player-frame">
+    <iframe id="player-frame" title="Video" allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+            allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
+  </div>
+</dialog>
 <script>
 // Keep the "35m / 2h" ages true while the page sits open, show the build time
 // in this device's own clock, and fetch a fresh copy when you come back to it.
@@ -244,7 +340,54 @@ section { scroll-margin-top: max(12px, env(safe-area-inset-top, 0px)); }
   tick();
   setInterval(tick, 60000);
 
+  // Live prices across the top, drawn by TradingView's free ticker widget. The
+  // widget fetches the prices from TradingView in this browser while the page
+  // is open; the symbols come from feeds.toml. Its colours follow light or dark mode.
+  try {
+    var symbols = JSON.parse(document.getElementById("ticker-symbols").textContent);
+    if (symbols.length) {
+      var dark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+      var box = document.getElementById("ticker");
+      var slot = document.createElement("div");
+      slot.className = "tradingview-widget-container__widget";
+      var credit = document.createElement("p");
+      credit.className = "ticker-credit";
+      credit.innerHTML = '<a href="https://www.tradingview.com/" rel="noopener nofollow" target="_blank">Prices by TradingView</a>';
+      var widget = document.createElement("script");
+      widget.src = "https://s3.tradingview.com/external-embedding/embed-widget-ticker-tape.js";
+      widget.async = true;
+      widget.textContent = JSON.stringify({
+        symbols: symbols, showSymbolLogo: false, isTransparent: true,
+        displayMode: "adaptive", colorTheme: dark ? "dark" : "light", locale: "en"
+      });
+      box.appendChild(slot);
+      box.appendChild(credit);
+      box.appendChild(widget);
+    }
+  } catch (e) { /* no ticker; the headlines still work */ }
+
+  // Videos play here, in the page's own player, instead of sending you to
+  // YouTube. A Cmd- or Ctrl-click still opens YouTube in the browser.
+  var player = document.getElementById("player");
+  var frame = document.getElementById("player-frame");
+  function closePlayer() { if (player.open) player.close(); }
+  player.addEventListener("close", function () { frame.src = "about:blank"; }); // stops the sound
+  document.getElementById("player-close").addEventListener("click", closePlayer);
+  player.addEventListener("click", function (e) { if (e.target === player) closePlayer(); }); // click outside the video
+  document.addEventListener("click", function (e) {
+    var link = e.target.closest ? e.target.closest("a[data-video]") : null;
+    if (!link || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    if (typeof player.showModal !== "function") return; // a very old browser: let the link open YouTube
+    e.preventDefault();
+    document.getElementById("player-title").textContent = link.dataset.title || "";
+    document.getElementById("player-youtube").href = link.href;
+    frame.src = "https://www.youtube-nocookie.com/embed/" + encodeURIComponent(link.dataset.video) +
+      "?autoplay=1&rel=0&playsinline=1";
+    player.showModal();
+  });
+
   document.addEventListener("visibilitychange", function () {
+    if (player.open) return; // never reload under a video that is playing
     if (document.visibilityState === "visible" && Date.now() - loadedAt > 10 * 60000) location.reload();
   });
 

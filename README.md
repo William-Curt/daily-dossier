@@ -47,6 +47,18 @@ On the page:
 - The big headline is Google News's number-one US story at build time, and
   the lines above it are its next stories.
 - Feeds that failed on the last build are named at the bottom of the page.
+- Top News and World put politics and defence first. Sports and pop culture
+  move to the "Sports & Pop Culture" section at the bottom. The word lists
+  that decide this are in `topics.toml`. The big headline is Google News's
+  highest-ranked politics or defence story.
+- Videos (S2's Wires and Intel Updates, the YouTube channels) play in a window
+  inside the page. Cmd-click opens them on YouTube instead.
+- The price ticker across the top is TradingView's free widget. The
+  symbols are listed under `ticker` in `feeds.toml`.
+- The Economy & Stability tiles come from FRED (St. Louis Fed) at each
+  rebuild; each shows the date its figure refers to. They are listed under
+  `[[indicator]]` in `feeds.toml`.
+- A picture saved as `site/backdrop.jpg` is shown faded behind the page.
 - Ads, shopping deals and sponsored posts are left out when the site labels
   them (a "Deals" or "Sponsored" tag, or an address under `/shopping/`). If one
   gets through anyway, add a word from its headline to `skip_titles_containing`

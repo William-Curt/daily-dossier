@@ -50,13 +50,13 @@ YOUTUBE = b"""<?xml version="1.0" encoding="UTF-8"?>
 <feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/" xmlns="http://www.w3.org/2005/Atom">
  <title>Some Channel</title>
  <entry>
-  <yt:videoId>abc123</yt:videoId>
+  <yt:videoId>abc123DEF45</yt:videoId>
   <title>The Wire - November 27, 2026</title>
-  <link rel="alternate" href="https://www.youtube.com/watch?v=abc123"/>
+  <link rel="alternate" href="https://www.youtube.com/watch?v=abc123DEF45"/>
   <published>2026-11-27T17:00:00+00:00</published>
   <media:group>
-   <media:content url="https://www.youtube.com/v/abc123?version=3" type="application/x-shockwave-flash"/>
-   <media:thumbnail url="https://i1.ytimg.com/vi/abc123/hqdefault.jpg" width="480" height="360"/>
+   <media:content url="https://www.youtube.com/v/abc123DEF45?version=3" type="application/x-shockwave-flash"/>
+   <media:thumbnail url="https://i1.ytimg.com/vi/abc123DEF45/hqdefault.jpg" width="480" height="360"/>
   </media:group>
  </entry>
  <entry>
@@ -90,7 +90,7 @@ class ParseFeeds(unittest.TestCase):
 
     def test_youtube_thumbnail_and_video_flag(self):
         items = build.parse_feed(YOUTUBE)
-        self.assertEqual(items[0]["image"], "https://i1.ytimg.com/vi/abc123/hqdefault.jpg")
+        self.assertEqual(items[0]["image"], "https://i1.ytimg.com/vi/abc123DEF45/hqdefault.jpg")
 
     def test_load_feed_marks_videos_and_drops_shorts(self):
         original = build.fetch
@@ -227,6 +227,117 @@ class RenderPage(unittest.TestCase):
         self.assertIn("Test Sheet", page)
         self.assertIn("Dead Feed", page)
         self.assertIn("Nothing new from these sources", page)
+
+    def test_ticker_symbols_cannot_close_their_script_tag(self):
+        config = {"site_name": "T", "ticker": [{"symbol": "X:Y", "title": "</script><b>"}]}
+        page = build.render_page(config, [], [], [], 0, NOW)
+        self.assertNotIn("</script><b>", page)
+        self.assertIn("\\u003c/script>\\u003cb>", page)
+
+
+class Videos(unittest.TestCase):
+    def test_youtube_id(self):
+        self.assertEqual(build.youtube_id("https://www.youtube.com/watch?v=abc123DEF45"), "abc123DEF45")
+        self.assertEqual(build.youtube_id("https://www.youtube.com/watch?feature=x&v=abc123DEF45"), "abc123DEF45")
+        self.assertIsNone(build.youtube_id("https://www.youtube.com/shorts/abc123DEF45"))
+        self.assertIsNone(build.youtube_id("https://example.com/watch?v=abc123DEF45"))
+
+    def test_video_headlines_open_the_page_player(self):
+        it = item("Intel Update: Nov. 21", "https://www.youtube.com/watch?v=abc123DEF45", 1, video=True)
+        it["video_id"] = "abc123DEF45"
+        html = build.render_item(it, NOW, dt.timedelta(minutes=30))
+        self.assertIn('data-video="abc123DEF45"', html)
+        self.assertIn('data-title="Intel Update: Nov. 21"', html)
+        self.assertIn('href="https://www.youtube.com/watch?v=abc123DEF45"', html)  # Cmd-click still works
+
+    def test_section_picture_comes_from_the_feature_feed(self):
+        wire = item("The Wire", "https://s2/w", 1, image="https://img/wire.jpg")
+        update = item("Intel Update", "https://www.youtube.com/watch?v=abc123DEF45", 50, video=True,
+                      image="https://img/update.jpg")
+        update["feature"], update["video_id"] = True, "abc123DEF45"
+        html = build.render_section({"title": "S2", "feature_image": True}, [wire, update], NOW,
+                                    dt.timedelta(minutes=30))
+        self.assertIn('class="feature" href="https://www.youtube.com/watch?v=abc123DEF45"', html)
+        self.assertIn('class="play"', html)
+
+    def test_title_filters(self):
+        original = build.fetch
+        build.fetch = lambda url: YOUTUBE
+        try:
+            only = build.load_feed({"name": "S2", "url": "x", "only_titles": ["the wire"]})
+            skip = build.load_feed({"name": "S2", "url": "x", "skip_titles": ["The Wire"]})
+        finally:
+            build.fetch = original
+        self.assertEqual([i["title"] for i in only["items"]], ["The Wire - November 27, 2026"])
+        self.assertEqual([i["title"] for i in skip["items"]], ["A short clip"])
+
+
+class Topics(unittest.TestCase):
+    topics = build.load_topics()
+
+    def kind(self, title, link="https://news.example/2026/11/27/story", categories=()):
+        return build.classify({"title": title, "link": link, "categories": list(categories)}, self.topics)
+
+    def test_site_labels_decide_first(self):
+        self.assertEqual(self.kind("Rulings hurt them", "https://www.nytimes.com/2026/11/27/us/politics/x.html"),
+                         build.PRIORITY)
+        self.assertEqual(self.kind("Trump attends the game", "https://nypost.com/2026/11/27/sports/x/"), build.POP)
+        self.assertEqual(self.kind("Captains refuse handshakes", categories=["fox-news/outkick-sports"]), build.POP)
+
+    def test_broad_buckets_leave_it_to_the_headline(self):
+        self.assertEqual(self.kind("15 hospitalized in food poisoning",
+                                   "https://thehill.com/homenews/state-watch/123-food/"), build.GENERAL)
+        self.assertEqual(self.kind("Air crash at Reagan National", categories=["fox-news/travel"]), build.GENERAL)
+
+    def test_headline_words(self):
+        self.assertEqual(self.kind("Ukraine submits Black Sea ceasefire offer"), build.PRIORITY)
+        self.assertEqual(self.kind("Steelers lose star quarterback"), build.POP)
+        self.assertEqual(self.kind("Warriors receive good Steph Curry news"), build.GENERAL)  # not "war"
+
+    def test_politics_first_and_pop_culture_handed_on(self):
+        results = [{"feed": {"name": "A"}, "items": [
+            item("Storm floods the coast", "https://a/1", 0.5),
+            item("NFL star traded", "https://a/2", 0.6),
+            item("Senate passes defense bill", "https://a/3", 3)]}]
+        pop = []
+        chosen = build.pick_section({"title": "T", "max_per_feed": 5, "max_age_days": 2, "sort_by_topic": True},
+                                    results, NOW, set(), self.topics, pop)
+        self.assertEqual([i["title"] for i in chosen], ["Senate passes defense bill", "Storm floods the coast"])
+        self.assertEqual([i["title"] for i in pop[0]["items"]], ["NFL star traded"])
+
+
+class EconomyTiles(unittest.TestCase):
+    def test_fred_csv_skips_blank_days(self):
+        rows = build.parse_fred_csv(b"observation_date,T10Y2Y\n2026-11-25,0.24\n2026-11-26,\n2026-11-27,-0.05\n")
+        self.assertEqual(rows, [(dt.date(2026, 11, 25), 0.24), (dt.date(2026, 11, 27), -0.05)])
+
+    def test_year_over_year(self):
+        rows = [(dt.date(2025, 10, 1), 200.0), (dt.date(2026, 9, 1), 205.0), (dt.date(2026, 10, 1), 206.0)]
+        [(when, change)] = build.year_over_year(rows)
+        self.assertEqual(when, dt.date(2026, 10, 1))
+        self.assertAlmostEqual(change, 3.0)
+
+    def test_formats(self):
+        self.assertEqual(build.format_value(4.1, {"format": "percent", "decimals": 1}), "4.1%")
+        self.assertEqual(build.format_value(-0.07, {"format": "points", "decimals": 2}), "−0.07")
+        self.assertEqual(build.format_value(0.25, {"format": "points", "decimals": 2}), "+0.25")
+        self.assertEqual(build.format_value(189000, {"format": "thousands", "decimals": 0}), "189K")
+
+    def test_tile_says_better_or_worse(self):
+        ind = {"name": "Unemployment rate", "format": "percent", "decimals": 1, "up_is": "bad",
+               "frequency": "monthly", "note": "n"}
+        rows = [(dt.date(2026, m, 1), v) for m, v in [(8, 4.1), (9, 4.2), (10, 4.1)]]
+        html = build.render_tile({"ind": ind, "rows": rows, "error": None})
+        self.assertIn("4.1%", html)
+        self.assertIn('class="tile-delta good"', html)
+        self.assertIn("▼ 0.1 pts since Sep · better", html)
+
+    def test_unchanged_and_unavailable_tiles(self):
+        ind = {"name": "Fed funds rate", "format": "percent", "decimals": 2, "frequency": "daily"}
+        rows = [(dt.date(2026, 11, 25), 3.88), (dt.date(2026, 11, 26), 3.88)]
+        self.assertIn("unchanged on the day", build.render_tile({"ind": ind, "rows": rows, "error": None}))
+        self.assertIn("Not available this time (HTTP 500)",
+                      build.render_tile({"ind": ind, "rows": [], "error": "HTTP 500"}))
 
 
 if __name__ == "__main__":

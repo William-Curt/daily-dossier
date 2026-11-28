@@ -1,0 +1,64 @@
+# How headlines in Top News and World are sorted.
+#
+# Each headline is one of three kinds:
+#   priority     politics, government, defence, war and world affairs: shown first
+#   general      everything else (crime, weather, business, health...): shown next
+#   pop culture  sports, celebrities, film, TV, music, lifestyle: moved to the
+#                "Sports & Pop Culture" section at the bottom of the page
+#
+# The site's own label decides first: the section in the headline's web address
+# (nypost.com/sports/..., nytimes.com/.../us/politics/...) or its category tags
+# (Fox's fox-news/politics, Politico's "Politics"). A label counts only as a whole
+# word, so "sports" does not match "transports". If the site gives no label that
+# appears here, the words of the headline decide. Capitals don't matter.
+
+[priority]
+# Only labels that really mean politics or defence. Broad buckets such as The
+# Hill's "homenews", the Guardian's "world" or the Examiner's "policy" cover
+# everything from storms to food poisoning, so for those the headline decides.
+labels = [
+  "politics", "us politics", "united states politics and government", "government",
+  "white-house", "white house", "congress", "senate", "house", "administration",
+  "elections", "election", "2026 elections", "2028 elections", "campaign",
+  "supreme-court", "immigration", "national-security", "national security",
+  "foreign-policy", "defense", "defence", "military", "pentagon",
+]
+words = [
+  # government and politics
+  "Trump", "Vance", "Rubio", "Biden", "Harris", "Obama", "president", "presidential",
+  "White House", "Congress", "congressional", "Senate", "senator", "Sen.", "House Speaker",
+  "lawmakers", "legislation", "governor", "election", "elections", "voters", "ballot",
+  "campaign", "Democrat", "Democrats", "Democratic", "Republican", "Republicans", "GOP",
+  "Supreme Court", "Justice Department", "DOJ", "FBI", "CIA", "administration",
+  "cabinet", "minister", "prime minister", "parliament", "government", "shutdown",
+  "tariff", "tariffs", "sanctions", "impeachment", "immigration", "border", "deportation",
+  # defence and conflict
+  "military", "Pentagon", "defense", "defence", "army", "navy", "air force", "Marines",
+  "troops", "soldiers", "war", "warship", "missile", "missiles", "drone", "drones",
+  "NATO", "nuclear", "weapons", "airstrike", "airstrikes", "ceasefire", "invasion",
+  "Hamas", "Hezbollah", "Houthis", "Taliban", "ISIS", "cartel", "cartels",
+  "intelligence", "espionage", "cyberattack", "hackers",
+  # places and leaders often in the news for conflict or diplomacy
+  "Ukraine", "Ukrainian", "Russia", "Russian", "Putin", "Zelensky", "Kremlin",
+  "China", "Chinese", "Xi", "Taiwan", "Iran", "Iranian", "Israel", "Israeli", "Gaza",
+  "Netanyahu", "North Korea", "Syria", "Venezuela", "Kushner",
+]
+
+[pop_culture]
+labels = [
+  "sports", "sport", "outkick", "outkick-sports", "outkick-betting", "betting",
+  "nfl", "nba", "mlb", "nhl", "ncaa", "ncaa-fb", "soccer", "football", "golf", "tennis",
+  "celebrity-news", "celebrity", "celebrities", "entertainment", "in-the-know", "in the know",
+  "culture", "arts", "arts24", "style", "fashion", "lifestyle", "lifeandstyle",
+  "food", "movies", "film", "music", "television", "tv-and-radio", "games", "horoscopes",
+]
+# ("travel" is not here: Fox and the Examiner file air accidents under it.)
+words = [
+  "NFL", "NBA", "MLB", "NHL", "WWE", "UFC", "NCAA", "Super Bowl", "World Series",
+  "playoff", "playoffs", "quarterback", "touchdown", "head coach",
+  "episode", "recap", "box office", "red carpet", "Grammy", "Grammys", "Oscar", "Oscars",
+  "Emmy", "Emmys", "Golden Globes", "album", "concert", "rapper", "singer", "actress",
+  "actor", "celebrity", "reality star", "Kardashian", "Taylor Swift", "Netflix",
+  "boyfriend", "girlfriend", "fiancé", "wedding", "divorce", "horoscope",
+  "Princess", "Prince Harry", "Meghan Markle", "royal family",
+]

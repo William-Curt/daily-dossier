@@ -11,8 +11,16 @@
 #   max_per_feed  most headlines taken from any one feed, so a busy site can't crowd the rest out
 #   max_age_days  older headlines are left out
 #   feature_image show the picture of the newest headline that has one
+#   sort_by_topic       politics and defence first, then other news; sports and pop
+#                       culture move to the section that has collect_pop_culture = true
+#                       (the word lists are in topics.toml)
 #
-# A feed may also set max = N to give fewer headlines than the section's max_per_feed.
+# A feed may also set:
+#   max = N             fewer headlines than the section's max_per_feed
+#   only_titles = [..]  keep only headlines containing one of these words
+#   skip_titles = [..]  leave out headlines containing any of these words
+#   skip_shorts = true  leave out YouTube Shorts
+#   feature = true      the section's picture comes from this feed's newest headline
 
 site_name = "The Daily Dossier"
 short_name = "Dossier"  # the name under the icon on a phone's home screen
@@ -25,6 +33,41 @@ fresh_minutes = 30  # on a first visit, headlines newer than this are red (after
 # any headline containing it (capitals don't matter) is left out.
 skip_titles_containing = [
   "Blipshift",  # The Drive's T-shirt sales, which carry no label
+]
+
+# The live price ticker across the top of the page. TradingView's free widget
+# draws it and fetches the prices in your browser while the page is open; some
+# prices may be delayed by several minutes. Symbols are written as on
+# tradingview.com (EXCHANGE:SYMBOL); TVC: is TradingView's own index data.
+ticker = [
+  # index funds
+  { symbol = "AMEX:SPY", title = "S&P 500 · SPY" },
+  { symbol = "NASDAQ:QQQ", title = "Nasdaq 100 · QQQ" },
+  { symbol = "AMEX:DIA", title = "Dow 30 · DIA" },
+  { symbol = "AMEX:IWM", title = "Russell 2000 · IWM" },
+  { symbol = "AMEX:VTI", title = "US total market · VTI" },
+  { symbol = "NASDAQ:VXUS", title = "World ex-US · VXUS" },
+  { symbol = "AMEX:EEM", title = "Emerging markets · EEM" },
+  # volatility, interest rates, the dollar
+  { symbol = "TVC:VIX", title = "VIX volatility" },
+  { symbol = "TVC:US10Y", title = "US 10-yr yield" },
+  { symbol = "TVC:US02Y", title = "US 2-yr yield" },
+  { symbol = "TVC:DXY", title = "US dollar index" },
+  # commodities and crypto
+  { symbol = "TVC:GOLD", title = "Gold" },
+  { symbol = "TVC:USOIL", title = "Oil · WTI" },
+  { symbol = "TVC:UKOIL", title = "Oil · Brent" },
+  { symbol = "BITSTAMP:BTCUSD", title = "Bitcoin" },
+  # world stock markets and currencies
+  { symbol = "TVC:SX5E", title = "Euro Stoxx 50" },
+  { symbol = "TVC:UKX", title = "FTSE 100" },
+  { symbol = "TVC:DEU40", title = "DAX" },
+  { symbol = "TVC:NI225", title = "Nikkei 225" },
+  { symbol = "TVC:HSI", title = "Hang Seng" },
+  { symbol = "TVC:SHCOMP", title = "Shanghai" },
+  { symbol = "FX_IDC:EURUSD", title = "EUR/USD" },
+  { symbol = "FX_IDC:USDJPY", title = "USD/JPY" },
+  { symbol = "FX_IDC:USDCNY", title = "USD/CNY" },
 ]
 
 [lead]
@@ -41,6 +84,7 @@ column = 1
 max_items = 16
 max_per_feed = 3
 max_age_days = 2
+sort_by_topic = true  # politics and defence first; pop culture moves to the bottom section (see topics.toml)
 feeds = [
   { name = "NPR", url = "https://feeds.npr.org/1001/rss.xml" },
   { name = "Fox News", url = "https://moxie.foxnews.com/google-publisher/latest.xml" },
@@ -59,6 +103,7 @@ column = 1
 max_items = 10
 max_per_feed = 3
 max_age_days = 2
+sort_by_topic = true
 feeds = [
   { name = "BBC", url = "https://feeds.bbci.co.uk/news/world/rss.xml" },
   { name = "Al Jazeera", url = "https://www.aljazeera.com/xml/rss/all.xml" },
@@ -70,13 +115,18 @@ feeds = [
 [[section]]
 title = "S2 Underground"
 column = 2
-max_items = 6
-max_per_feed = 4
+max_items = 7
+max_per_feed = 3
 max_age_days = 21
 feature_image = true
 feeds = [
+  # The Wire, S2's daily written brief, and the video of each day's Wire (they share a line)
   { name = "S2 Underground", url = "https://s2underground.com/feed" },
-  { name = "S2 Underground", url = "https://www.youtube.com/feeds/videos.xml?channel_id=UCTq1zHztiV69Ur8t6jco4CQ" },
+  { name = "S2 Underground", url = "https://www.youtube.com/feeds/videos.xml?channel_id=UCTq1zHztiV69Ur8t6jco4CQ", only_titles = ["The Wire"] },
+  # The longer weekly Intel Update videos; the newest one's picture heads the section
+  { name = "S2 Underground", url = "https://www.youtube.com/feeds/videos.xml?channel_id=UCTq1zHztiV69Ur8t6jco4CQ", only_titles = ["Intel Update"], max = 2, feature = true },
+  # Any other S2 video
+  { name = "S2 Underground", url = "https://www.youtube.com/feeds/videos.xml?channel_id=UCTq1zHztiV69Ur8t6jco4CQ", skip_titles = ["The Wire", "Intel Update"], skip_shorts = true, max = 2 },
 ]
 
 [[section]]
@@ -132,6 +182,23 @@ feeds = [
 ]
 
 [[section]]
+title = "Thomism & Catholic Thought"
+column = 3
+max_items = 12
+max_per_feed = 2
+max_age_days = 45
+feeds = [
+  { name = "Thomistic Institute", url = "https://www.youtube.com/feeds/videos.xml?channel_id=UCd55APptap1Ve7Jwqa8OcBA", skip_shorts = true },
+  { name = "Edward Feser", url = "https://edwardfeser.blogspot.com/feeds/posts/default" },
+  { name = "Thomistica", url = "https://www.thomistica.net/news?format=rss" },
+  { name = "Dominicana", url = "https://www.dominicanajournal.org/feed/" },
+  { name = "The Catholic Thing", url = "https://www.thecatholicthing.org/feed/" },
+  { name = "Word on Fire", url = "https://www.wordonfire.org/feed/" },
+  { name = "Public Discourse", url = "https://www.thepublicdiscourse.com/feed/" },
+  { name = "Pints With Aquinas", url = "https://www.youtube.com/feeds/videos.xml?channel_id=UClh4JeqYB1QN6f1h_bzmEng", skip_shorts = true },
+]
+
+[[section]]
 title = "Theology & Religion"
 column = 3
 max_items = 14
@@ -145,5 +212,113 @@ feeds = [
   { name = "The Pillar", url = "https://www.pillarcatholic.com/feed" },
   { name = "The Gospel Coalition", url = "https://www.thegospelcoalition.org/feed/" },
   { name = "Mere Orthodoxy", url = "https://mereorthodoxy.com/feed" },
-  { name = "Word on Fire", url = "https://www.wordonfire.org/feed/" },
 ]
+
+[[section]]
+title = "Sports & Pop Culture"
+column = 3
+max_items = 10
+max_per_feed = 3
+max_age_days = 2
+collect_pop_culture = true  # no feeds of its own: holds what Top News and World moved here
+
+# ---------------------------------------------------------------- economy & stability
+# The tiles under the page's name. Figures come from FRED, the St. Louis Fed's
+# public database (fred.stlouisfed.org; "series" is the FRED series ID), fetched
+# at each rebuild. Each tile shows the date its figure refers to: monthly
+# figures arrive weeks after the month ends.
+#   format     percent (4.1%), points (+0.25), number (48.0) or thousands (189K)
+#   transform  "yoy" turns a price level into its change over 12 months, in %
+#   up_is      "good", "bad" or "neutral": colours the change green, orange or grey
+#   note       one plain line on what the figure measures
+
+[[indicator]]
+name = "Unemployment rate"
+series = "UNRATE"
+frequency = "monthly"
+format = "percent"
+decimals = 1
+up_is = "bad"
+note = "Share of the labor force out of work and looking for it"
+
+[[indicator]]
+name = "Inflation"
+series = "CPIAUCSL"
+frequency = "monthly"
+transform = "yoy"
+format = "percent"
+decimals = 1
+up_is = "bad"
+note = "Consumer prices compared with a year earlier (CPI)"
+
+[[indicator]]
+name = "Fed funds rate"
+series = "DFF"
+frequency = "daily"
+format = "percent"
+decimals = 2
+up_is = "neutral"
+note = "The Federal Reserve's overnight interest rate"
+
+[[indicator]]
+name = "10-yr minus 2-yr yield"
+series = "T10Y2Y"
+frequency = "daily"
+format = "points"
+decimals = 2
+up_is = "neutral"
+note = "Below zero, short-term Treasury rates are above long-term ones (an inverted curve)"
+
+[[indicator]]
+name = "30-yr mortgage rate"
+series = "MORTGAGE30US"
+frequency = "weekly"
+format = "percent"
+decimals = 2
+up_is = "bad"
+note = "Average 30-year fixed rate (Freddie Mac survey)"
+
+[[indicator]]
+name = "New jobless claims"
+series = "ICSA"
+frequency = "weekly"
+format = "thousands"
+decimals = 0
+up_is = "bad"
+note = "First-time unemployment insurance claims in the week"
+
+[[indicator]]
+name = "Consumer sentiment"
+series = "UMCSENT"
+frequency = "monthly"
+format = "number"
+decimals = 1
+up_is = "good"
+note = "University of Michigan survey; 1966 = 100"
+
+[[indicator]]
+name = "Financial stress"
+series = "STLFSI4"
+frequency = "weekly"
+format = "points"
+decimals = 2
+up_is = "bad"
+note = "St. Louis Fed index; 0 is average stress in markets, above 0 is more"
+
+[[indicator]]
+name = "High-yield bond spread"
+series = "BAMLH0A0HYM2"
+frequency = "daily"
+format = "points"
+decimals = 2
+up_is = "bad"
+note = "Extra interest riskier companies pay over Treasuries, in % points"
+
+[[indicator]]
+name = "Global policy uncertainty"
+series = "GEPUCURRENT"
+frequency = "monthly"
+format = "number"
+decimals = 0
+up_is = "bad"
+note = "World index built from newspaper coverage of economic policy uncertainty"

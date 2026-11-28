@@ -20,7 +20,6 @@ import re
 import socket
 import sys
 import tomllib
-import functools
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -201,12 +200,30 @@ def describe(exc: Exception) -> str:
     return f"{type(exc).__name__}: {exc}"
 
 
-def load_feed(feed: dict, skip_words=()) -> dict:
-    """Fetch and parse one feed, leaving out its ads.
+_YOUTUBE_ID = re.compile(r"(?:youtube\.com/watch\?(?:[^#]*&)?v=|youtu\.be/)([A-Za-z0-9_-]{11})")
+
+
+def youtube_id(link: str) -> str | None:
+    """'https://www.youtube.com/watch?v=abc123DEF45' -> 'abc123DEF45', so the page
+    can play the video in its own player instead of sending you to YouTube."""
+    m = _YOUTUBE_ID.search(link)
+    return m.group(1) if m else None
+
+
+def _mentions(title: str, words) -> bool:
+    title = title.lower()
+    return any(w.lower() in title for w in words)
+
+
+def load_feed(feed: dict, skip_words=(), data=None) -> dict:
+    """Parse one feed, leaving out its ads. `data` is the feed's downloaded bytes
+    (or the error from downloading it); if not given, the feed is fetched here.
 
     Never raises: one broken feed must not stop the page."""
     try:
-        items = parse_feed(fetch(feed["url"]))
+        if isinstance(data, Exception):
+            raise data
+        items = parse_feed(data if data is not None else fetch(feed["url"]))
     except Exception as exc:  # network trouble, bad XML, odd servers: skip it this time
         return {"feed": feed, "items": [], "error": describe(exc), "ads": 0}
     kept = [it for it in items if not is_ad(it, skip_words)]
@@ -214,7 +231,10 @@ def load_feed(feed: dict, skip_words=()) -> dict:
     items = kept
     for it in items:
         it["source"] = feed["name"]
-        it["video"] = feed.get("video", False) or "youtube.com/watch" in it["link"]
+        it["video_id"] = youtube_id(it["link"])
+        it["video"] = (feed.get("video", False) or it["video_id"] is not None
+                       or "youtube.com/watch" in it["link"])
+        it["feature"] = feed.get("feature", False)
         if feed.get("source_from_title"):
             # Google News titles end with the outlet: "Headline - Outlet Name"
             head, sep, tail = it["title"].rpartition(" - ")
@@ -222,7 +242,55 @@ def load_feed(feed: dict, skip_words=()) -> dict:
                 it["title"], it["source"] = head, tail
     if feed.get("skip_shorts"):
         items = [it for it in items if "/shorts/" not in it["link"]]
+    if feed.get("only_titles"):
+        items = [it for it in items if _mentions(it["title"], feed["only_titles"])]
+    if feed.get("skip_titles"):
+        items = [it for it in items if not _mentions(it["title"], feed["skip_titles"])]
     return {"feed": feed, "items": items, "error": None, "ads": ads}
+
+
+# ---------------------------------------------------------------- sorting news by topic
+
+PRIORITY, GENERAL, POP = 0, 1, 2
+TOPICS_FILE = HERE / "topics.toml"
+
+
+def _word_pattern(words) -> re.Pattern:
+    # Whole words only ("war" must not match "Warriors"); longest first so
+    # "prime minister" wins over "minister".
+    alternatives = "|".join(re.escape(w) for w in sorted(words, key=len, reverse=True))
+    return re.compile(rf"(?<!\w)(?:{alternatives})(?!\w)", re.IGNORECASE)
+
+
+def load_topics(path: Path = TOPICS_FILE) -> dict:
+    raw = tomllib.loads(path.read_text(encoding="utf-8"))
+    return {
+        "priority_labels": {s.lower() for s in raw["priority"]["labels"]},
+        "priority_words": _word_pattern(raw["priority"]["words"]),
+        "pop_labels": {s.lower() for s in raw["pop_culture"]["labels"]},
+        "pop_words": _word_pattern(raw["pop_culture"]["words"]),
+    }
+
+
+def classify(it: dict, topics: dict) -> int:
+    """PRIORITY (politics, defence, world affairs), POP (sports, celebrities,
+    entertainment) or GENERAL. The site's own labels decide first, then the
+    headline's words; see topics.toml."""
+    labels = set()
+    for tag in it.get("categories", ()):
+        tag = tag.strip().lower()
+        labels.add(tag)
+        labels.update(part for part in tag.split("/") if part)  # Fox: "fox-news/politics"
+    labels.update(part for part in urllib.parse.urlsplit(it["link"]).path.lower().split("/") if part)
+    if labels & topics["priority_labels"]:
+        return PRIORITY
+    if labels & topics["pop_labels"]:
+        return POP
+    if topics["priority_words"].search(it["title"]):
+        return PRIORITY
+    if topics["pop_words"].search(it["title"]):
+        return POP
+    return GENERAL
 
 
 # ---------------------------------------------------------------- choosing headlines
@@ -245,18 +313,36 @@ def _newest_first(it: dict):
     return (it["when"] is None, -(it["when"].timestamp() if it["when"] else 0))
 
 
-def pick_section(section: dict, results: list[dict], now: dt.datetime, seen: set) -> list[dict]:
+def pick_section(section: dict, results: list[dict], now: dt.datetime, seen: set,
+                 topics: dict | None = None, pop_pool: list | None = None) -> list[dict]:
+    """Choose a section's headlines: newest first, at most max_per_feed from each
+    feed, no story already higher on the page.
+
+    With sort_by_topic, priority headlines come before general ones, and
+    pop-culture headlines are handed to pop_pool (for the bottom section)
+    instead of being shown here."""
     max_age = dt.timedelta(days=section.get("max_age_days", 7))
     per_feed = section.get("max_per_feed", 4)
     limit = section.get("max_items", 12)
+    by_topic = bool(section.get("sort_by_topic")) and topics is not None
+
+    def order(it):
+        return ((it.get("topic", GENERAL) if by_topic else 0), *_newest_first(it))
+
     pool = []
     for res in results:
         cap = res["feed"].get("max", per_feed)  # a feed may set its own, lower limit
         fresh = [it for it in res["items"] if not it["when"] or now - it["when"] <= max_age]
-        pool.extend(sorted(fresh, key=_newest_first)[:cap])
+        if by_topic:
+            for it in fresh:
+                it["topic"] = classify(it, topics)
+            if pop_pool is not None:
+                pop_pool.append({"feed": res["feed"], "items": [it for it in fresh if it["topic"] == POP]})
+                fresh = [it for it in fresh if it["topic"] != POP]
+        pool.extend(sorted(fresh, key=order)[:cap])
 
     candidates, here = [], set()
-    for it in sorted(pool, key=_newest_first):
+    for it in sorted(pool, key=order):
         keys = _keys(it)
         if any(k in seen or k in here for k in keys):
             continue  # the same story already appears higher on the page
@@ -271,6 +357,7 @@ def pick_section(section: dict, results: list[dict], now: dt.datetime, seen: set
         twin = written.get(_words(it)) if it["video"] else None
         if twin is not None and "video_link" not in twin:
             twin["video_link"] = it["link"]
+            twin["video_link_id"] = it.get("video_id")
             twin["image"] = twin.get("image") or it.get("image")
             continue
         merged.append(it)
@@ -300,6 +387,15 @@ def _iso(when: dt.datetime) -> str:
     return when.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def _play(video_id: str | None, title: str) -> str:
+    """Attributes that make the page's own player open instead of YouTube.
+    The link still points at YouTube, so a Cmd-click or a page without its
+    script opens the video there."""
+    if not video_id:
+        return ""
+    return f' data-video="{esc(video_id)}" data-title="{esc(title)}"'
+
+
 def render_item(it: dict, now: dt.datetime, fresh: dt.timedelta) -> str:
     is_fresh = bool(it["when"]) and now - it["when"] <= fresh
     tag = '<span class="tag">Video</span> ' if it["video"] else ""
@@ -308,16 +404,22 @@ def render_item(it: dict, now: dt.datetime, fresh: dt.timedelta) -> str:
         when = f' <time datetime="{_iso(it["when"])}">{esc(age(now - it["when"]))}</time>'
     also = ""
     if it.get("video_link"):
-        also = f' <a class="tag" href="{esc(it["video_link"])}" target="_blank" rel="noopener">Video</a>'
+        also = (f' <a class="tag" href="{esc(it["video_link"])}" target="_blank" rel="noopener"'
+                f'{_play(it.get("video_link_id"), it["title"])}>Video</a>')
     cls = ' class="fresh"' if is_fresh else ""
     return (f'<li{cls}>{tag}'
-            f'<a href="{esc(it["link"])}" target="_blank" rel="noopener">{esc(it["title"])}</a>{also}'
+            f'<a href="{esc(it["link"])}" target="_blank" rel="noopener"{_play(it.get("video_id"), it["title"])}>'
+            f'{esc(it["title"])}</a>{also}'
             f'<span class="meta">{esc(it["source"])}{when}</span></li>')
 
 
 def render_feature(it: dict) -> str:
-    return (f'<a class="feature" href="{esc(it["link"])}" target="_blank" rel="noopener">'
-            f'<img src="{esc(it["image"])}" alt="" loading="lazy" width="480" height="270"></a>')
+    video_id = it.get("video_id") or it.get("video_link_id")
+    link = it["link"] if it.get("video_id") else it.get("video_link") or it["link"]
+    badge = '<span class="play" aria-hidden="true"></span>' if video_id else ""
+    return (f'<a class="feature" href="{esc(link)}" target="_blank" rel="noopener"{_play(video_id, it["title"])}>'
+            f'<img src="{esc(it["image"])}" alt="{esc(it["title"])}" loading="lazy" width="480" height="270">'
+            f'{badge}</a>')
 
 
 def render_section(section: dict, items: list[dict], now, fresh) -> str:
@@ -326,9 +428,12 @@ def render_section(section: dict, items: list[dict], now, fresh) -> str:
     else:
         feature = ""
         if section.get("feature_image"):
-            first_with_image = next((it for it in items if it.get("image")), None)
-            if first_with_image:
-                feature = render_feature(first_with_image)
+            # A feed marked feature = true (S2's Intel Updates) supplies the picture;
+            # otherwise the newest headline that has one.
+            pictured = ([it for it in items if it.get("feature") and it.get("image")]
+                        or [it for it in items if it.get("image")])
+            if pictured:
+                feature = render_feature(pictured[0])
         body = feature + "<ul>" + "".join(render_item(it, now, fresh) for it in items) + "</ul>"
     return f'<section id="{slug(section["title"])}"><h2>{esc(section["title"])}</h2>{body}</section>'
 
@@ -339,7 +444,8 @@ def slug(title: str) -> str:
 
 
 def render_page(config: dict, lead: list[dict], sections: list[tuple[dict, list[dict]]],
-                failed: list[str], feed_count: int, now: dt.datetime) -> str:
+                failed: list[str], feed_count: int, now: dt.datetime,
+                indicators: list[dict] | None = None) -> str:
     fresh = dt.timedelta(minutes=config.get("fresh_minutes", 90))
 
     if lead:
@@ -360,7 +466,17 @@ def render_page(config: dict, lead: list[dict], sections: list[tuple[dict, list[
     columns_html = "".join(f'<div class="col">{"".join(parts)}</div>' for parts in columns.values())
     # Jump links in the order the sections stack on a phone (column 1, then 2, then 3).
     in_stack_order = sorted((s for s, _ in sections), key=lambda s: s.get("column", 1))
-    nav_html = "".join(f'<a href="#{slug(s["title"])}">{esc(s["title"])}</a>' for s in in_stack_order)
+    links = [f'<a href="#{slug(s["title"])}">{esc(s["title"])}</a>' for s in in_stack_order]
+    if indicators:
+        # On a phone the tiles come right after column 1's sections; the links follow suit.
+        after_first_column = sum(1 for s in in_stack_order if s.get("column", 1) == 1)
+        links.insert(after_first_column, '<a href="#economy">Economy</a>')
+    nav_html = "".join(links)
+
+    # The ticker's symbols go into the page as JSON for its script to read.
+    # Writing "<" as < keeps the JSON from ever closing its <script> tag.
+    ticker_json = json.dumps([{"proName": t["symbol"], "title": t.get("title", t["symbol"])}
+                              for t in config.get("ticker", [])]).replace("<", "\\u003c")
 
     failed_html = ""
     if failed:
@@ -377,12 +493,168 @@ def render_page(config: dict, lead: list[dict], sections: list[tuple[dict, list[
         "LEAD": lead_html,
         "COLUMNS": columns_html,
         "NAV": nav_html,
+        "TICKER_JSON": ticker_json,
+        "ECONOMY": render_economy(indicators or []),
+        # The faded background picture, only when its file is there.
+        "BACKDROP": ('<div class="backdrop" aria-hidden="true"></div>'
+                     if (OUT.parent / "backdrop.jpg").exists() else ""),
         "FAILED": failed_html,
         "FEED_COUNT": str(feed_count),
         "FRESH_MINUTES": str(int(fresh.total_seconds() // 60)),
     }.items():
         page = page.replace("{{" + key + "}}", value)
     return page
+
+
+# ---------------------------------------------------------------- economy & stability tiles
+
+FRED_CSV = "https://fred.stlouisfed.org/graph/fredgraph.csv?id={series}&cosd={start}"
+SPARK_POINTS = 12  # each tile's trend line: the last 12 months, weeks, or (for daily figures) weeks
+
+
+def parse_fred_csv(data: bytes) -> list[tuple[dt.date, float]]:
+    """FRED's download is 'observation_date,SERIES' then one 'YYYY-MM-DD,value'
+    row per observation. Days with no figure (holidays) have an empty value."""
+    rows = []
+    for line in data.decode("utf-8", "replace").splitlines()[1:]:
+        date_text, _, value_text = line.partition(",")
+        try:
+            rows.append((dt.date.fromisoformat(date_text.strip()), float(value_text)))
+        except ValueError:
+            continue
+    return rows
+
+
+def year_over_year(rows: list[tuple[dt.date, float]]) -> list[tuple[dt.date, float]]:
+    """Monthly price levels -> % change from the same month a year before."""
+    by_month = {(d.year, d.month): v for d, v in rows}
+    out = []
+    for d, v in rows:
+        before = by_month.get((d.year - 1, d.month))
+        if before:
+            out.append((d, (v / before - 1) * 100))
+    return out
+
+
+def load_indicator(ind: dict, today: dt.date) -> dict:
+    """Download one FRED series and keep what its tile needs. Never raises."""
+    start = today - dt.timedelta(days=3 * 365)  # enough for a year-over-year trend
+    try:
+        rows = parse_fred_csv(fetch(FRED_CSV.format(series=ind["series"], start=start.isoformat())))
+    except Exception as exc:
+        return {"ind": ind, "rows": [], "error": describe(exc)}
+    if ind.get("transform") == "yoy":
+        rows = year_over_year(rows)
+    return {"ind": ind, "rows": rows, "error": None if len(rows) >= 2 else "too few figures"}
+
+
+def fetch_indicators(config: dict, today: dt.date) -> list[dict]:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+        return list(pool.map(lambda ind: load_indicator(ind, today), config.get("indicator", [])))
+
+
+def format_value(value: float, ind: dict) -> str:
+    """4.1% / +0.25 / 48.0 / 189K, by the indicator's format."""
+    decimals = ind.get("decimals", 1)
+    fmt = ind.get("format", "number")
+    text = f"{abs(value) / 1000:,.{decimals}f}K" if fmt == "thousands" else f"{abs(value):,.{decimals}f}"
+    if fmt == "percent":
+        text += "%"
+    if value < 0:
+        return "−" + text  # a real minus sign, the same width as the digits
+    return "+" + text if fmt == "points" else text
+
+
+def format_change(size: float, ind: dict) -> str:
+    """How much a figure moved, without sign (the arrow gives the direction).
+    A change in a percentage is in percentage points: 4.0% -> 4.1% is 0.1 pts."""
+    decimals = ind.get("decimals", 1)
+    fmt = ind.get("format", "number")
+    if fmt == "thousands":
+        return f"{size / 1000:,.{decimals}f}K"
+    if fmt == "percent":
+        return f"{size:,.{decimals}f} pts"
+    return f"{size:,.{decimals}f}"
+
+
+def _date_label(d: dt.date, frequency: str) -> str:
+    if frequency == "monthly":
+        return d.strftime("%b %Y")
+    if frequency == "weekly":
+        return "week of " + d.strftime("%b %-d")
+    return d.strftime("%b %-d")
+
+
+def _since(prev: dt.date, frequency: str) -> str:
+    return {"monthly": "since " + prev.strftime("%b"),
+            "weekly": "on the week",
+            "daily": "on the day"}.get(frequency, "since last")
+
+
+def spark_points(rows: list, frequency: str) -> list:
+    # Daily figures are thinned to one a week, so 12 points span about 3 months.
+    step = 5 if frequency == "daily" else 1
+    picked = rows[::-1][::step][:SPARK_POINTS]
+    return picked[::-1]
+
+
+def render_sparkline(points: list, ind: dict) -> str:
+    """A 12-point trend line: muted line, the latest point in the accent colour,
+    and a faint zero line when the figures cross zero."""
+    w, h, pad = 100, 30, 3
+    values = [v for _, v in points]
+    lo, hi = min(values), max(values)
+    if hi == lo:
+        lo, hi = lo - 1, hi + 1  # a flat series draws a flat line through the middle
+    def x(i): return pad + i * (w - 2 * pad) / max(1, len(values) - 1)
+    def y(v): return pad + (hi - v) * (h - 2 * pad) / (hi - lo)
+    line = " ".join(f"{x(i):.1f},{y(v):.1f}" for i, v in enumerate(values))
+    zero = (f'<line class="zero" x1="0" x2="{w}" y1="{y(0):.1f}" y2="{y(0):.1f}"/>'
+            if lo < 0 < hi else "")
+    first, last = points[0], points[-1]
+    freq = ind.get("frequency", "monthly")
+    summary = (f"{_date_label(first[0], freq)}: {format_value(first[1], ind)}; "
+               f"{_date_label(last[0], freq)}: {format_value(last[1], ind)}")
+    return (f'<svg class="spark" viewBox="0 0 {w} {h}" preserveAspectRatio="none" role="img" '
+            f'aria-label="{esc(summary)}"><title>{esc(summary)}</title>{zero}'
+            f'<polyline points="{line}"/>'
+            f'<circle cx="{x(len(values) - 1):.1f}" cy="{y(values[-1]):.1f}" r="2.6"/></svg>')
+
+
+def render_tile(res: dict) -> str:
+    ind = res["ind"]
+    name = f'<p class="tile-label">{esc(ind["name"])}</p>'
+    if res["error"]:
+        return (f'<div class="tile">{name}<p class="tile-value">—</p>'
+                f'<p class="tile-note">Not available this time ({esc(res["error"])})</p></div>')
+    rows, freq = res["rows"], ind.get("frequency", "monthly")
+    (prev_date, prev), (date, value) = rows[-2], rows[-1]
+    size = format_change(abs(value - prev), ind)
+    if float(re.sub(r"[^0-9.]", "", size) or 0) == 0:  # too small to show at this many decimals
+        delta, mood = "unchanged " + _since(prev_date, freq), "flat"
+    else:
+        rose = value > prev
+        up_is = ind.get("up_is", "neutral")
+        mood = "flat" if up_is == "neutral" else ("good" if rose == (up_is == "good") else "bad")
+        delta = f"{'▲' if rose else '▼'} {size} {_since(prev_date, freq)}"
+        if mood != "flat":
+            delta += " · " + ("better" if mood == "good" else "worse")  # not by colour alone
+    return (f'<div class="tile">{name}'
+            f'<p class="tile-value">{esc(format_value(value, ind))}</p>'
+            f'<p class="tile-delta {mood}">{esc(delta)}</p>'
+            f'{render_sparkline(spark_points(rows, freq), ind)}'
+            f'<p class="tile-note"><span class="tile-date">{esc(_date_label(date, freq))}</span> · '
+            f'{esc(ind.get("note", ""))}</p></div>')
+
+
+def render_economy(indicators: list[dict]) -> str:
+    if not indicators:
+        return ""
+    tiles = "".join(render_tile(res) for res in indicators)
+    return ('<section class="economy" id="economy"><h2>Economy &amp; Stability</h2>'
+            f'<div class="tiles">{tiles}</div>'
+            '<p class="economy-source">Figures: FRED, Federal Reserve Bank of St. Louis, as of each '
+            'rebuild. Green and orange mark changes usually read as better or worse.</p></section>')
 
 
 def write_manifest(config: dict) -> None:
@@ -411,15 +683,27 @@ def write_manifest(config: dict) -> None:
 def all_feeds(config: dict) -> list[dict]:
     feeds = [config["lead"]] if "lead" in config else []
     for section in config["section"]:
-        feeds.extend(section["feeds"])
+        feeds.extend(section.get("feeds", []))  # the pop-culture section has none of its own
     return feeds
 
 
+def _download(url: str):
+    try:
+        return fetch(url)
+    except Exception as exc:  # handed to load_feed, which reports it
+        return exc
+
+
 def fetch_all(config: dict) -> list[dict]:
-    # Fetch in parallel: 50 feeds one after another would take minutes.
-    load = functools.partial(load_feed, skip_words=tuple(config.get("skip_titles_containing", ())))
+    """Download every feed address once (in parallel: 50 one after another would
+    take minutes), then parse it for each feed entry that uses it. S2's YouTube
+    feed, for one, is listed three times with different title filters."""
+    feeds = all_feeds(config)
+    urls = list(dict.fromkeys(f["url"] for f in feeds))
     with concurrent.futures.ThreadPoolExecutor(max_workers=12) as pool:
-        return list(pool.map(load, all_feeds(config)))
+        downloaded = dict(zip(urls, pool.map(_download, urls)))
+    skip = tuple(config.get("skip_titles_containing", ()))
+    return [load_feed(f, skip, downloaded[f["url"]]) for f in feeds]
 
 
 def check(config: dict) -> int:
@@ -452,19 +736,35 @@ def build(config: dict) -> int:
     by_index = iter(results)
     seen: set = set()
 
+    topics = load_topics() if TOPICS_FILE.exists() else None
     lead: list[dict] = []
     if "lead" in config:
-        lead_res = next(by_index)
-        lead = lead_res["items"][: 1 + config["lead"].get("extra", 4)]  # Google's own order
+        candidates = next(by_index)["items"]
+        if topics:
+            # The big headline is Google's highest-ranked politics or defence story;
+            # pop culture never leads. Within each kind Google's order is kept.
+            for it in candidates:
+                it["topic"] = classify(it, topics)
+            candidates = sorted((it for it in candidates if it["topic"] != POP), key=lambda it: it["topic"])
+        lead = candidates[: 1 + config["lead"].get("extra", 4)]
         for it in lead:
             seen.update(_keys(it))
 
-    sections = []
-    for section in config["section"]:
-        section_results = [next(by_index) for _ in section["feeds"]]
-        sections.append((section, pick_section(section, section_results, now, seen)))
+    per_section = [[next(by_index) for _ in s.get("feeds", [])] for s in config["section"]]
+    picked: list = [None] * len(per_section)
+    pop_pool: list = []
+    # News sections first, so the pop-culture section can then show what they moved out.
+    for i, section in enumerate(config["section"]):
+        if not section.get("collect_pop_culture"):
+            picked[i] = pick_section(section, per_section[i], now, seen, topics, pop_pool)
+    for i, section in enumerate(config["section"]):
+        if section.get("collect_pop_culture"):
+            picked[i] = pick_section(section, pop_pool, now, seen)
+    sections = list(zip(config["section"], picked))
 
-    failed = [r["feed"]["name"] for r in results if r["error"] or not r["items"]]
+    # Name each broken feed once, though S2's YouTube feed appears three times.
+    failed = list(dict.fromkeys(r["feed"]["name"] for r in results if r["error"]))
+    feed_count = len({f["url"] for f in feeds})
     shown = len(lead) + sum(len(items) for _, items in sections)
     if shown < 10:
         # Almost nothing loaded (no internet?). Keep the last good page instead.
@@ -474,10 +774,11 @@ def build(config: dict) -> int:
     OUT.parent.mkdir(exist_ok=True)
     write_manifest(config)
     tmp = OUT.with_suffix(".tmp")
-    tmp.write_text(render_page(config, lead, sections, failed, len(feeds), now), encoding="utf-8")
+    indicators = fetch_indicators(config, now.date())
+    tmp.write_text(render_page(config, lead, sections, failed, feed_count, now, indicators), encoding="utf-8")
     tmp.replace(OUT)  # swap in whole, so a half-written page is never served
-    print(f"Wrote {OUT.relative_to(HERE)}: {shown} headlines from {len(feeds) - len(failed)} "
-          f"of {len(feeds)} feeds; {sum(r['ads'] for r in results)} ads left out."
+    print(f"Wrote {OUT.relative_to(HERE)}: {shown} headlines from {feed_count} feeds"
+          f" ({len(failed)} failed); {sum(r['ads'] for r in results)} ads left out."
           + (f" Failed: {', '.join(failed)}" if failed else ""))
     return 0
 
