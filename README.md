@@ -107,6 +107,7 @@ rebuild. Without it the build still works, signed ad hoc.
   player docked in the window's bottom-right corner, which stays put while you
   switch pages. Videos open on YouTube's own page there, so after
   **Player → Sign in to YouTube…** your account applies (no ads with YouTube Premium).
+- **Drudge | NYT | WSJ** (toolbar, and the View menu) open those sites in the reading pane.
 - **Daily readings** (under the date) opens today's Mass readings from the USCCB in a
   panel on the right (⌘D); the line under the date names the day in the Church's calendar.
 - If YouTube sign-in fails in the app, the player's ↗ button continues the video in your
@@ -121,8 +122,9 @@ rebuild. Without it the build still works, signed ad hoc.
   and listed there newest first; each says when its headlines were gathered.
 - **Library** (fourth tab): the saved **Reading lists** (in `.../The Vigil/Reading lists/`)
   and **Article chats** (in `.../The Vigil/Chats/`), each chat shown with the article it
-  came from.
-- **Ask Claude about an article**: the speech-bubble button in the reading pane opens
+  came from. Under a chat you can ask more (the answer is saved with it); **Delete chat**
+  moves it to the Mac's Trash, and **Undo** puts it back.
+- **Ask Claude about an article**: the **Ask Claude** button in the reading pane (or ⌘K) opens
   a chat card that floats over the article; drag it by its top strip, resize it from
   its corner. It defaults to Opus 5.5 at medium effort (menus on the card change
   that). Claude gets the article's text and the conversation so far, with no tools.

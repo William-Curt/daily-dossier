@@ -73,6 +73,26 @@ article .analyst { padding-left: 0.8rem; border-left: 3px solid var(--rule); fon
 .msg .who { margin: 0 0 0.2rem; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
 .msg.you .body { padding: 0.5rem 0.8rem; background: var(--you); white-space: pre-wrap; font-family: -apple-system, BlinkMacSystemFont, sans-serif; font-size: 0.95rem; }
 .msg.claude .body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; font-size: 0.95rem; }
+.undo { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin: 1rem 0 0; padding: 0.6rem 0.8rem; border: 2px solid var(--ink); }
+.undo span { flex: 1 1 16rem; }
+.undo button { padding: 0.35rem 0.7rem; }
+article .from { display: flex; flex-wrap: wrap; gap: 0.6rem 1rem; align-items: flex-start; }
+article .from .about { flex: 1 1 20rem; }
+article .from .delete { flex: 0 0 auto; padding: 0.35rem 0.6rem; font-size: 0.68rem; }
+.composer { margin: 1.4rem 0 0; padding-top: 1rem; border-top: 1px solid var(--rule); }
+.composer .settings { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; margin: 0 0 0.5rem; font-size: 0.72rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.composer label { display: flex; align-items: center; gap: 0.35rem; }
+.composer select { font: 0.85rem -apple-system, BlinkMacSystemFont, sans-serif; }
+.composer .row { display: flex; gap: 0.5rem; }
+.composer textarea {
+  flex: 1 1 auto; min-width: 0; resize: vertical; min-height: 3.2rem; padding: 0.5rem 0.6rem; border: 1px solid var(--rule);
+  background: var(--paper); color: var(--ink); font: 0.95rem/1.4 -apple-system, BlinkMacSystemFont, sans-serif;
+}
+.composer textarea:focus-visible { outline: 2px solid var(--red); outline-offset: 1px; }
+.composer .row button { flex: 0 0 auto; }
+.composer button:disabled { opacity: 0.5; cursor: default; }
+.status { margin: 0.4rem 0 0; min-height: 1.4em; color: var(--muted); font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+.status.error { color: var(--red); }
 @media (max-width: 760px) {
   .library { grid-template-columns: minmax(0, 1fr); gap: 1.4rem; }
   .list { position: static; max-height: none; }
@@ -90,6 +110,11 @@ article .analyst { padding-left: 0.8rem; border-left: 3px solid var(--rule); fon
     <button type="button" data-view="reading" aria-pressed="true">Reading lists</button>
     <button type="button" data-view="chats" aria-pressed="false">Article chats</button>
   </div>
+  <div class="undo" id="undo" role="status" hidden>
+    <span id="undo-text"></span>
+    <button type="button" id="undo-button">Undo</button>
+    <button type="button" id="undo-dismiss" aria-label="Dismiss">✕</button>
+  </div>
   <div class="library">
     <nav class="list" id="list" aria-label="Saved items"></nav>
     <article id="view"><p class="empty">Loading…</p></article>
@@ -106,6 +131,13 @@ article .analyst { padding-left: 0.8rem; border-left: 3px solid var(--rule); fon
   var view = intelOnly ? "intel" : "reading";
   var data = { items: [], summaries: [], chats: [] };
   var chosen = {};
+  // Carrying on a chat: one answer at a time; drafts and status kept per chat.
+  var undo = null;
+  var pending = null;            // { url, question, text, started }
+  var drafts = {}, statusFor = {};
+  var chatModel = "claude-opus-5-5", chatEffort = "medium", timer = null;
+  var MODELS = [["claude-opus-5-5", "Opus 5.5"], ["claude-fable-5-2", "Fable 5.2"], ["claude-sonnet-5-5", "Sonnet 5.5"], ["claude-haiku-5-5", "Haiku 5.5"]];
+  var EFFORTS = [["low", "Low"], ["medium", "Medium"], ["high", "High"], ["xhigh", "Extra high"], ["max", "Max"]];
   var list = document.getElementById("list");
   var shown = document.getElementById("view");
   var md = function (t) { return window.VigilRender ? window.VigilRender.renderMarkdown(t) : t; };
@@ -138,21 +170,33 @@ article .analyst { padding-left: 0.8rem; border-left: 3px solid var(--rule); fon
     shown.innerHTML = "";
     if (view === "chats") {
       var from = el("div", "from");
+      var about = el("div", "about");
       var p = el("p", null, "From the article: ");
       var a = el("a", null, item.title);
       if (/^https:\/\//.test(item.url)) { a.href = item.url; a.target = "_blank"; a.rel = "noopener"; }
       var b = el("strong"); b.appendChild(a); p.appendChild(b);
-      from.appendChild(p);
-      from.appendChild(el("p", "info", item.source + " · started " + item.label + " · last " + item.time));
+      about.appendChild(p);
+      about.appendChild(el("p", "info", item.source + " · started " + item.label + " · last " + item.time));
+      from.appendChild(about);
+      var del = el("button", "delete", "Delete chat");
+      del.type = "button";
+      del.title = "Moves this chat to the Trash; you can undo it";
+      del.addEventListener("click", function () { bridge.postMessage({ kind: "chat-delete", url: item.url, id: 0 }); });
+      from.appendChild(del);
       shown.appendChild(from);
-      item.messages.forEach(function (m) {
-        var box = el("div", "msg " + (m.role === "you" ? "you" : "claude"));
-        box.appendChild(el("p", "who", m.role === "you" ? "You" : "Claude"));
-        var body = el("div", "body");
-        if (m.role === "you") body.textContent = m.text; else body.innerHTML = md(m.text);
-        box.appendChild(body);
+      var msgs = item.messages.slice();
+      // The question just asked shows at once, before the app's saved copy arrives.
+      if (pending && pending.url === item.url) {
+        var last = msgs[msgs.length - 1];
+        if (!last || last.role !== "you" || last.text !== pending.question) msgs.push({ role: "you", text: pending.question });
+      }
+      msgs.forEach(function (m) { shown.appendChild(message(m.role, m.text)); });
+      if (pending && pending.url === item.url) {
+        var box = message("claude", pending.text || "…");
+        box.querySelector(".body").id = "pending-body";
         shown.appendChild(box);
-      });
+      }
+      shown.appendChild(composer(item));
     } else {
       shown.appendChild(el("h2", null, item.title));
       shown.appendChild(el("p", "info", item.info));
@@ -161,7 +205,113 @@ article .analyst { padding-left: 0.8rem; border-left: 3px solid var(--rule); fon
     }
   }
 
+  function message(role, text) {
+    var box = el("div", "msg " + (role === "you" ? "you" : "claude"));
+    box.appendChild(el("p", "who", role === "you" ? "You" : "Claude"));
+    var body = el("div", "body");
+    if (role === "you") body.textContent = text; else body.innerHTML = md(text);
+    box.appendChild(body);
+    return box;
+  }
+
+  function choice(label, options, value, onChange) {
+    var l = el("label", null, label + " ");
+    var s = el("select");
+    options.forEach(function (o) { var opt = el("option", null, o[1]); opt.value = o[0]; s.appendChild(opt); });
+    s.value = value;
+    s.addEventListener("change", function () { onChange(s.value); });
+    l.appendChild(s);
+    return l;
+  }
+
+  function clock(ms) { var s = Math.floor(ms / 1000); return Math.floor(s / 60) + ":" + ("0" + (s % 60)).slice(-2); }
+  function modelName(id) { var m = MODELS.filter(function (x) { return x[0] === id; })[0]; return m ? m[1] : id; }
+
+  // Ask more about the article: the app runs Claude and saves both sides with the chat.
+  function composer(item) {
+    var form = el("form", "composer");
+    var settings = el("div", "settings");
+    settings.appendChild(choice("Model", MODELS, chatModel, function (v) { chatModel = v; }));
+    settings.appendChild(choice("Effort", EFFORTS, chatEffort, function (v) { chatEffort = v; }));
+    form.appendChild(settings);
+    var row = el("div", "row");
+    var q = el("textarea");
+    q.id = "chat-q";
+    q.rows = 2;
+    q.placeholder = "Ask more about this article… (Return to send, ⇧Return for a new line)";
+    q.value = drafts[item.url] || "";
+    q.addEventListener("input", function () { drafts[item.url] = q.value; });
+    q.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
+    });
+    var go = el("button", null, "Ask");
+    go.type = "submit";
+    go.disabled = !!pending;
+    row.appendChild(q); row.appendChild(go);
+    form.appendChild(row);
+    var status = el("p", "status");
+    status.id = "chat-status";
+    var st = statusFor[item.url];
+    if (pending && pending.url === item.url) status.textContent = askingText();
+    else if (pending) status.textContent = "Claude is answering another chat; ask here when it's done.";
+    else if (st) { status.textContent = st.text; if (st.error) status.classList.add("error"); }
+    form.appendChild(status);
+    function send() {
+      var question = q.value.trim();
+      if (!question || pending) return;
+      pending = { url: item.url, question: question, text: "", started: Date.now(), label: modelName(chatModel) + ", " + chatEffort + " effort" };
+      drafts[item.url] = "";
+      statusFor[item.url] = null;
+      clearInterval(timer);
+      timer = setInterval(function () {
+        var s = document.getElementById("chat-status");
+        if (s && pending) s.textContent = askingText();
+      }, 1000);
+      bridge.postMessage({ kind: "chat-ask", url: item.url, question: question, model: chatModel, effort: chatEffort, id: 0 });
+      render();
+    }
+    form.addEventListener("submit", function (e) { e.preventDefault(); send(); });
+    return form;
+  }
+
+  function askingText() { return "Asking Claude (" + pending.label + ")… " + clock(Date.now() - pending.started); }
+
+  // Claude's answer, piece by piece, for the chat being carried on here.
+  window.vigilLibraryReply = function (m) {
+    if (!pending || !m || m.url !== pending.url) return;
+    if (m.type === "delta") {
+      pending.text += m.text;
+      var body = document.getElementById("pending-body");
+      if (body) body.innerHTML = md(pending.text);
+    } else if (m.type === "done") {
+      statusFor[pending.url] = { text: "Answered in " + clock(Date.now() - pending.started) + " · saved with this chat" };
+      pending = null; clearInterval(timer);
+      render();
+    } else if (m.type === "error") {
+      statusFor[pending.url] = { text: m.message || "Something went wrong.", error: true };
+      pending = null; clearInterval(timer);
+      render();
+    }
+  };
+
+  function showUndo() {
+    var bar = document.getElementById("undo");
+    var on = !!(bridge && undo && view === "chats");
+    bar.hidden = !on;
+    if (on) document.getElementById("undo-text").textContent =
+      "Deleted the chat about \u201c" + undo.title + "\u201d. It\u2019s in the Trash.";
+  }
+
   function render() {
+    // Keep the question box's focus and cursor across a redraw.
+    var active = document.activeElement, keep = active && active.id === "chat-q",
+        s0 = keep ? active.selectionStart : 0, s1 = keep ? active.selectionEnd : 0;
+    draw();
+    showUndo();
+    if (keep) { var q = document.getElementById("chat-q"); if (q) { q.focus(); q.setSelectionRange(s0, s1); } }
+  }
+
+  function draw() {
     document.getElementById("note").textContent = bridge ? NOTES[view]
       : "These are kept on your Mac by The Vigil app. Open it to see them.";
     document.querySelectorAll("#views button").forEach(function (b) {
@@ -198,6 +348,8 @@ article .analyst { padding-left: 0.8rem; border-left: 3px solid var(--rule); fon
 
   window.vigilLibrary = function (d) {
     data = { items: d.items || [], summaries: d.summaries || [], chats: d.chats || [] };
+    undo = d.undo || null;
+    if (d.select) chosen.chats = d.select;   // a chat just put back by Undo
     render();
   };
 
@@ -208,6 +360,8 @@ article .analyst { padding-left: 0.8rem; border-left: 3px solid var(--rule); fon
     });
   }
   if (bridge) {
+    document.getElementById("undo-button").addEventListener("click", function () { bridge.postMessage({ kind: "chat-undo", id: 0 }); });
+    document.getElementById("undo-dismiss").addEventListener("click", function () { bridge.postMessage({ kind: "chat-forget", id: 0 }); });
     var folder = document.getElementById("folder");
     folder.hidden = false;
     folder.addEventListener("click", function () { bridge.postMessage({ kind: "library-folder", folder: view, id: 0 }); });
