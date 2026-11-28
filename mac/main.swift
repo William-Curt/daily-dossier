@@ -1,18 +1,23 @@
-// The Vigil for Mac: one window holding two pages, The Vigil's headlines and
-// the Monitor the Situation map, with a switch in the toolbar between them.
+// The Vigil for Mac: one window with three pages and a switch in the toolbar.
+//
+//   Headlines      The Vigil's headline page (with the Claude buttons)
+//   Situation Map  monitor-the-situation.com
+//   Reading Lists  every reading list Claude has written, by date
 //
 // Each page loads the first time it is shown and then stays loaded, so
-// switching is instant and the map keeps its place. A Mac app can show monitor-the-situation.com
-// directly; a web page cannot, because that site forbids being shown inside
-// other pages (it sends "X-Frame-Options: DENY").
+// switching is instant and the map keeps its place. A Mac app can show
+// monitor-the-situation.com directly; a web page cannot, because that site
+// forbids being shown inside other pages (it sends "X-Frame-Options: DENY").
 //
 // Build with build_app.sh in this folder.
 
 import Cocoa
 import WebKit
 
-let headlinesURL = URL(string: "https://william-curt.github.io/daily-dossier/")!
+let siteURL = URL(string: "https://william-curt.github.io/daily-dossier/")!
+let libraryURL = siteURL.appendingPathComponent("library.html")
 let mapURL = URL(string: "https://monitor-the-situation.com/")!
+let repository = "William-Curt/daily-dossier"   // where GitHub rebuilds the headlines page
 
 /// One page of the app: a web view plus the rules for where its links go.
 @MainActor
@@ -25,7 +30,7 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
     init(home: URL, staysInside: @escaping (URL) -> Bool, messages: WKScriptMessageHandler? = nil) {
         let config = WKWebViewConfiguration()
         if let messages {
-            // Lets the page's Claude buttons send requests to the app (see ClaudeRunner).
+            // Lets the page's buttons send requests to the app (see Bridge).
             config.userContentController.add(messages, name: "vigil")
         }
         config.mediaTypesRequiringUserActionForPlayback = []   // the video player starts on click
@@ -44,7 +49,7 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// Pages load the first time they are shown, then stay loaded. A page that
     /// starts loading while hidden gets no chance to draw, and the map site
     /// stays blank if it starts that way.
-    private var loaded = false
+    private(set) var loaded = false
     func loadIfNeeded() {
         guard !loaded else { return }
         loaded = true
@@ -69,41 +74,119 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 }
 
-/// Runs the page's two Claude buttons. The page sends {kind: "run", task, model,
-/// effort, id}; this fetches the material and instructions the site publishes
-/// (ask.json), hands them to the `claude` command-line tool, and passes the
-/// answer back to the page piece by piece as window.vigilClaude({...}).
+/// Sends a message to a page's script: window.<function>(<json>).
+@MainActor
+func tell(_ webView: WKWebView?, _ function: String, _ message: [String: Any]) {
+    guard let data = try? JSONSerialization.data(withJSONObject: message),
+          let json = String(data: data, encoding: .utf8) else { return }
+    webView?.evaluateJavaScript("window.\(function) && window.\(function)(\(json))")
+}
+
+/// Runs a command-line tool and returns its exit status and output (for short outputs).
+func runTool(_ path: String, _ arguments: [String]) async -> (status: Int32, output: String) {
+    await withCheckedContinuation { done in
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: path)
+        process.arguments = arguments
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = pipe
+        process.terminationHandler = { finished in
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            done.resume(returning: (finished.terminationStatus, String(data: data, encoding: .utf8) ?? ""))
+        }
+        do { try process.run() } catch { done.resume(returning: (-1, error.localizedDescription)) }
+    }
+}
+
+func lastLine(_ text: String) -> String {
+    text.split(separator: "\n").last.map(String.init) ?? text
+}
+
+// MARK: - Saved reading lists
+
+/// Every finished reading list is saved as a Markdown file named by its date, in
+/// ~/Library/Application Support/The Vigil/Reading lists. The Reading Lists tab
+/// shows them; they can also be opened with any text editor.
+enum Library {
+    static var folder: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("The Vigil", isDirectory: true)
+            .appendingPathComponent("Reading lists", isDirectory: true)
+    }
+
+    static func save(text: String, model: String, effort: String, built: String) -> Bool {
+        let now = Date()
+        let name = DateFormatter()
+        name.locale = Locale(identifier: "en_US_POSIX")
+        name.dateFormat = "yyyy-MM-dd HHmmss"
+        let heading = DateFormatter()
+        heading.dateStyle = .full
+        heading.timeStyle = .short
+        let body = "# Reading list, \(heading.string(from: now))\n\n" +
+                   "\(modelName(model)), \(effort) effort · from headlines gathered \(built)\n\n" +
+                   text + "\n"
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try body.write(to: folder.appendingPathComponent(name.string(from: now) + ".md"), atomically: true, encoding: .utf8)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// Newest first: id (file name), label (the date), time, title, info line, text.
+    static func items() -> [[String: String]] {
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        let parse = DateFormatter()
+        parse.locale = Locale(identifier: "en_US_POSIX")
+        parse.dateFormat = "yyyy-MM-dd HHmmss"
+        let day = DateFormatter(); day.dateStyle = .medium
+        let time = DateFormatter(); time.timeStyle = .short
+        return files.filter { $0.pathExtension == "md" }
+            .sorted { $0.lastPathComponent > $1.lastPathComponent }
+            .compactMap { file in
+                guard let content = try? String(contentsOf: file, encoding: .utf8) else { return nil }
+                let id = file.deletingPathExtension().lastPathComponent
+                let lines = content.components(separatedBy: "\n")
+                let title = lines.first.map { $0.hasPrefix("# ") ? String($0.dropFirst(2)) : $0 } ?? id
+                let info = lines.count > 2 ? lines[2] : ""
+                let text = lines.dropFirst(4).joined(separator: "\n")
+                let date = parse.date(from: id)
+                return ["id": id,
+                        "label": date.map { day.string(from: $0) } ?? id,
+                        "time": date.map { time.string(from: $0) } ?? "",
+                        "title": title, "info": info, "text": text]
+            }
+    }
+}
+
+func modelName(_ id: String) -> String {
+    ["claude-opus-5-5": "Opus 5.5", "claude-fable-5-2": "Fable 5.2",
+     "claude-sonnet-5-5": "Sonnet 5.5", "claude-haiku-5-5": "Haiku 5.5"][id] ?? id
+}
+
+// MARK: - Claude buttons
+
+/// Runs the page's two Claude buttons. It fetches the material and instructions
+/// the site publishes (ask.json), hands them to the `claude` command-line tool,
+/// and passes the answer back to the page piece by piece as window.vigilClaude.
 ///
 /// The tool runs with no tools at all (--tools ""): the material is text from
 /// outside websites, and with no tools Claude can only write an answer.
 @MainActor
-final class ClaudeRunner: NSObject, WKScriptMessageHandler {
-    weak var webView: WKWebView?
+final class ClaudeRunner {
+    private weak var webView: WKWebView?
     private var process: Process?
     private var runID = 0
+    private var answered = false
 
     static let tasks: Set<String> = ["summary", "reading"]
     static let models: Set<String> = ["claude-opus-5-5", "claude-fable-5-2", "claude-sonnet-5-5", "claude-haiku-5-5"]
     static let efforts: Set<String> = ["low", "medium", "high", "xhigh", "max"]
 
-    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-        // Only the headlines page itself may ask, never a frame inside it (the ticker, a video).
-        guard message.frameInfo.isMainFrame,
-              message.frameInfo.securityOrigin.host == headlinesURL.host,
-              let body = message.body as? [String: Any],
-              let kind = body["kind"] as? String,
-              let id = body["id"] as? Int else { return }
-        if kind == "cancel" {
-            if id == runID { stop() }
-            return
-        }
-        guard kind == "run",
-              let task = body["task"] as? String, Self.tasks.contains(task),
-              let model = body["model"] as? String, Self.models.contains(model),
-              let effort = body["effort"] as? String, Self.efforts.contains(effort) else { return }
-        stop()
-        runID = id
-        Task { await self.start(id: id, task: task, model: model, effort: effort) }
+    func cancel(id: Int) {
+        if id == runID { stop() }
     }
 
     func stop() {
@@ -111,15 +194,16 @@ final class ClaudeRunner: NSObject, WKScriptMessageHandler {
         process = nil
     }
 
-    private func send(_ message: [String: Any]) {
-        guard let data = try? JSONSerialization.data(withJSONObject: message),
-              let json = String(data: data, encoding: .utf8) else { return }
-        webView?.evaluateJavaScript("window.vigilClaude && window.vigilClaude(\(json))")
+    func start(id: Int, task: String, model: String, effort: String, replyTo webView: WKWebView?) {
+        guard Self.tasks.contains(task), Self.models.contains(model), Self.efforts.contains(effort) else { return }
+        stop()
+        runID = id
+        self.webView = webView
+        Task { await self.run(id: id, task: task, model: model, effort: effort) }
     }
 
-    private func fail(_ id: Int, _ text: String) {
-        send(["id": id, "type": "error", "message": text])
-    }
+    private func send(_ message: [String: Any]) { tell(webView, "vigilClaude", message) }
+    private func fail(_ id: Int, _ text: String) { send(["id": id, "type": "error", "message": text]) }
 
     static func findClaude() -> URL? {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
@@ -130,10 +214,10 @@ final class ClaudeRunner: NSObject, WKScriptMessageHandler {
         return nil
     }
 
-    private func start(id: Int, task: String, model: String, effort: String) async {
+    private func run(id: Int, task: String, model: String, effort: String) async {
         // 1. The material and instructions, fresh from the site.
-        let askURL = headlinesURL.appendingPathComponent("ask.json")
-        let request = URLRequest(url: askURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
+        let request = URLRequest(url: siteURL.appendingPathComponent("ask.json"),
+                                 cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
         guard let (data, _) = try? await URLSession.shared.data(for: request),
               let ask = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let digest = ask["digest"] as? String,
@@ -144,7 +228,9 @@ final class ClaudeRunner: NSObject, WKScriptMessageHandler {
             return fail(id, "Couldn't fetch today's material from the site. Check the internet connection and try again.")
         }
         guard id == runID else { return }  // replaced while fetching
-        let built = (ask["built"] as? String).map { $0.replacingOccurrences(of: "T", with: " ").replacingOccurrences(of: "Z", with: " UTC") } ?? ""
+        let built = (ask["built"] as? String).map {
+            $0.replacingOccurrences(of: "T", with: " ").replacingOccurrences(of: "Z", with: " UTC")
+        } ?? ""
 
         // 2. The claude command-line tool.
         guard let claude = Self.findClaude() else {
@@ -161,6 +247,7 @@ final class ClaudeRunner: NSObject, WKScriptMessageHandler {
         // An empty folder of its own, so no project's instructions are picked up.
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("The Vigil", isDirectory: true)
+            .appendingPathComponent("Claude", isDirectory: true)
         try? FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
         process.currentDirectoryURL = support
         var env = ProcessInfo.processInfo.environment
@@ -183,7 +270,9 @@ final class ClaudeRunner: NSObject, WKScriptMessageHandler {
             }
             for line in reader.lines(adding: chunk) {
                 guard let message = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { continue }
-                Task { @MainActor in self?.handle(message, id: id, model: model, effort: effort, built: built) }
+                Task { @MainActor in
+                    self?.handle(message, id: id, task: task, model: model, effort: effort, built: built)
+                }
             }
         }
         process.terminationHandler = { [weak self] finished in
@@ -196,8 +285,7 @@ final class ClaudeRunner: NSObject, WKScriptMessageHandler {
                 guard let self, id == self.runID else { return }
                 if reason == .uncaughtSignal { return }  // stopped on purpose
                 if status != 0 && !self.answered {
-                    let detail = stderr.split(separator: "\n").last.map(String.init) ?? "exit status \(status)"
-                    self.fail(id, "Claude didn't answer: \(detail)")
+                    self.fail(id, "Claude didn't answer: \(lastLine(stderr).isEmpty ? "exit status \(status)" : lastLine(stderr))")
                 }
             }
         }
@@ -213,9 +301,7 @@ final class ClaudeRunner: NSObject, WKScriptMessageHandler {
         try? input.fileHandleForWriting.close()
     }
 
-    private var answered = false
-
-    private func handle(_ message: [String: Any], id: Int, model: String, effort: String, built: String) {
+    private func handle(_ message: [String: Any], id: Int, task: String, model: String, effort: String, built: String) {
         guard id == runID else { return }
         switch message["type"] as? String {
         case "stream_event":
@@ -237,7 +323,10 @@ final class ClaudeRunner: NSObject, WKScriptMessageHandler {
                     fail(id, "Claude stopped with an error: \(text)")
                 }
             } else {
-                send(["id": id, "type": "done", "text": text, "model": model, "effort": effort, "built": built])
+                let saved = task == "reading" && !text.isEmpty
+                    && Library.save(text: text, model: model, effort: effort, built: built)
+                send(["id": id, "type": "done", "text": text, "model": model, "effort": effort,
+                      "built": built, "saved": saved])
             }
         default:
             break
@@ -262,25 +351,137 @@ final class StreamReader: @unchecked Sendable {
     }
 }
 
+// MARK: - Refresh
+
+/// "Refresh" on the Headlines page: asks GitHub to rebuild the page now (the
+/// same job that runs every 30 minutes), waits for it, then reloads. Uses the
+/// gh tool and the GitHub sign-in already on this Mac.
+@MainActor
+final class Refresher {
+    weak var webView: WKWebView?
+    private var running = false
+
+    func start() {
+        guard !running else { return }
+        running = true
+        Task {
+            await self.refresh()
+            self.running = false
+        }
+    }
+
+    private func say(_ state: String, _ text: String) { tell(webView, "vigilRefresh", ["state": state, "text": text]) }
+
+    private func refresh() async {
+        guard let gh = ["/opt/homebrew/bin/gh", "/usr/local/bin/gh"].first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
+            say("error", "GitHub's gh tool isn't installed, so the app can't ask for fresh headlines.")
+            return
+        }
+        let asked = Date()
+        say("working", "Asking GitHub to gather fresh headlines…")
+        let start = await runTool(gh, ["workflow", "run", "publish.yml", "-R", repository, "--ref", "main"])
+        guard start.status == 0 else {
+            say("error", "GitHub didn't start a rebuild: \(lastLine(start.output))")
+            return
+        }
+
+        // Find the run that request started (it takes GitHub a few seconds to list it).
+        let iso = ISO8601DateFormatter()
+        var runID: Int?
+        for _ in 0..<20 where runID == nil {
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            let list = await runTool(gh, ["run", "list", "-R", repository, "--workflow", "publish.yml",
+                                          "--event", "workflow_dispatch", "--limit", "1", "--json", "databaseId,createdAt"])
+            if let runs = try? JSONSerialization.jsonObject(with: Data(list.output.utf8)) as? [[String: Any]],
+               let newest = runs.first,
+               let created = (newest["createdAt"] as? String).flatMap(iso.date(from:)),
+               created > asked.addingTimeInterval(-60) {
+                runID = newest["databaseId"] as? Int
+            }
+        }
+        guard let runID else {
+            say("error", "GitHub's rebuild didn't show up. Try again in a minute.")
+            return
+        }
+
+        say("working", "Gathering fresh headlines…")
+        for _ in 0..<72 {  // up to 6 minutes; a rebuild usually takes about one
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            let view = await runTool(gh, ["run", "view", String(runID), "-R", repository, "--json", "status,conclusion"])
+            guard let info = try? JSONSerialization.jsonObject(with: Data(view.output.utf8)) as? [String: Any],
+                  info["status"] as? String == "completed" else { continue }
+            if info["conclusion"] as? String == "success" {
+                say("working", "Fresh headlines published. Loading…")
+                try? await Task.sleep(nanoseconds: 3_000_000_000)  // let GitHub Pages serve the new copy
+                webView?.reloadFromOrigin()
+            } else {
+                say("error", "GitHub's rebuild failed (\(info["conclusion"] as? String ?? "unknown")). The page still shows the last good headlines.")
+            }
+            return
+        }
+        say("error", "The rebuild is taking longer than usual. It will appear by itself when it finishes.")
+    }
+}
+
+// MARK: - Messages from the pages
+
+/// Receives the pages' requests: {kind: "run" | "cancel" | "refresh" | "library" | "library-folder", ...}.
+/// Only The Vigil's own pages may ask, never a frame inside them (the ticker, a video).
+@MainActor
+final class Bridge: NSObject, WKScriptMessageHandler {
+    let claude = ClaudeRunner()
+    let refresher = Refresher()
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.frameInfo.isMainFrame,
+              message.frameInfo.securityOrigin.host == siteURL.host,
+              let body = message.body as? [String: Any],
+              let kind = body["kind"] as? String else { return }
+        let id = body["id"] as? Int ?? 0
+        switch kind {
+        case "run":
+            claude.start(id: id, task: body["task"] as? String ?? "", model: body["model"] as? String ?? "",
+                         effort: body["effort"] as? String ?? "", replyTo: message.webView)
+        case "cancel":
+            claude.cancel(id: id)
+        case "refresh":
+            refresher.start()
+        case "library":
+            sendLibrary(to: message.webView)
+        case "library-folder":
+            try? FileManager.default.createDirectory(at: Library.folder, withIntermediateDirectories: true)
+            NSWorkspace.shared.open(Library.folder)
+        default:
+            break
+        }
+    }
+
+    func sendLibrary(to webView: WKWebView?) {
+        tell(webView, "vigilLibrary", ["items": Library.items()])
+    }
+}
+
+// MARK: - The window
+
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
-    let claudeRunner = ClaudeRunner()
-    let names = ["Headlines", "Situation Map"]
+    let bridge = Bridge()
+    let names = ["Headlines", "Situation Map", "Reading Lists"]
     var pages: [Page] = []
     var window: NSWindow!
     let switcher = NSSegmentedControl()
     let switchID = NSToolbarItem.Identifier("switch")
-    let reloadID = NSToolbarItem.Identifier("reload")
+    let refreshID = NSToolbarItem.Identifier("refresh")
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        let onSite: (URL) -> Bool = { $0.host == siteURL.host && $0.path.hasPrefix(siteURL.path) }
         pages = [
-            Page(home: headlinesURL,
-                 staysInside: { $0.host == headlinesURL.host && $0.path.hasPrefix(headlinesURL.path) },
-                 messages: claudeRunner),
+            Page(home: siteURL, staysInside: onSite, messages: bridge),
             // The map may send you through a sign-in page on another site, so it keeps everything.
             Page(home: mapURL, staysInside: { _ in true }),
+            Page(home: libraryURL, staysInside: onSite, messages: bridge),
         ]
-        claudeRunner.webView = pages[0].webView
+        bridge.refresher.webView = pages[0].webView
 
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1320, height: 880),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -329,10 +530,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
     func show(_ index: Int) {
         let index = pages.indices.contains(index) ? index : 0
         for (i, page) in pages.enumerated() { page.webView.isHidden = (i != index) }
-        pages[index].loadIfNeeded()
+        let page = pages[index]
+        let wasLoaded = page.loaded
+        page.loadIfNeeded()
+        if index == 2 && wasLoaded { bridge.sendLibrary(to: page.webView) }   // pick up lists saved since
         switcher.selectedSegment = index
         window.subtitle = names[index]
-        window.makeFirstResponder(pages[index].webView)   // arrow keys and space scroll the page
+        window.makeFirstResponder(page.webView)   // arrow keys and space scroll the page
         UserDefaults.standard.set(index, forKey: "page")
     }
 
@@ -341,14 +545,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
     @objc func switched(_ sender: NSSegmentedControl) { show(sender.selectedSegment) }
     @objc func showHeadlines(_ sender: Any?) { show(0) }
     @objc func showMap(_ sender: Any?) { show(1) }
-    @objc func toggle(_ sender: Any?) { show(current == 0 ? 1 : 0) }
+    @objc func showLibrary(_ sender: Any?) { show(2) }
+    @objc func cycle(_ sender: Any?) { show((current + 1) % pages.count) }
     @objc func reload(_ sender: Any?) { pages[current].webView.reload() }
     @objc func goHome(_ sender: Any?) { pages[current].webView.load(URLRequest(url: pages[current].home)) }
 
-    // MARK: toolbar: the switch in the middle, reload on the right
+    /// The toolbar's Refresh: fresh headlines on the Headlines page, a reload elsewhere.
+    @objc func refresh(_ sender: Any?) {
+        switch current {
+        case 0: bridge.refresher.start()
+        case 2: bridge.sendLibrary(to: pages[2].webView)
+        default: pages[current].webView.reload()
+        }
+    }
+
+    @objc func gatherFresh(_ sender: Any?) {
+        show(0)
+        bridge.refresher.start()
+    }
+
+    // MARK: toolbar: the switch in the middle, Refresh on the right
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.flexibleSpace, switchID, .flexibleSpace, reloadID]
+        [.flexibleSpace, switchID, .flexibleSpace, refreshID]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -361,13 +580,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
         if id == switchID {
             item.view = switcher
             item.label = "Page"
-        } else if id == reloadID {
-            let image = NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: "Reload")!
-            let button = NSButton(image: image, target: self, action: #selector(reload(_:)))
+        } else if id == refreshID {
+            let image = NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: nil)!
+            let button = NSButton(title: "Refresh", image: image, target: self, action: #selector(refresh(_:)))
+            button.imagePosition = .imageLeading
             button.bezelStyle = .texturedRounded
             item.view = button
-            item.label = "Reload"
-            item.toolTip = "Reload this page (⌘R)"
+            item.label = "Refresh"
+            item.toolTip = "Headlines: gather fresh headlines now (⇧⌘R). Map: reload it."
         }
         return item
     }
@@ -397,11 +617,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
         let view = NSMenu(title: "View")
         view.addItem(withTitle: "Headlines", action: #selector(showHeadlines(_:)), keyEquivalent: "1").target = self
         view.addItem(withTitle: "Situation Map", action: #selector(showMap(_:)), keyEquivalent: "2").target = self
-        let toggleItem = view.addItem(withTitle: "Switch Page", action: #selector(toggle(_:)), keyEquivalent: "\t")
-        toggleItem.keyEquivalentModifierMask = [.control]   // ⌃Tab flips between the two
-        toggleItem.target = self
+        view.addItem(withTitle: "Reading Lists", action: #selector(showLibrary(_:)), keyEquivalent: "3").target = self
+        let cycleItem = view.addItem(withTitle: "Next Page", action: #selector(cycle(_:)), keyEquivalent: "\t")
+        cycleItem.keyEquivalentModifierMask = [.control]   // ⌃Tab moves to the next page
+        cycleItem.target = self
         view.addItem(.separator())
-        view.addItem(withTitle: "Reload", action: #selector(reload(_:)), keyEquivalent: "r").target = self
+        view.addItem(withTitle: "Gather Fresh Headlines", action: #selector(gatherFresh(_:)), keyEquivalent: "R").target = self
+        view.addItem(withTitle: "Reload Page", action: #selector(reload(_:)), keyEquivalent: "r").target = self
         view.addItem(withTitle: "Back to Start of Page", action: #selector(goHome(_:)), keyEquivalent: "H").target = self
         main.addItem(submenu: view, title: "View")
 

@@ -84,6 +84,11 @@ Applications folder (the one in your home folder). Drag it to the Dock.
   (monitor-the-situation.com), switched from the toolbar, with ⌘1 / ⌘2, or ⌃Tab.
   Both stay loaded, so the map keeps its place. ⌘R reloads the page you're on.
 - Headlines open in your normal browser; videos play inside the app.
+- **Refresh** (under the date, and in the toolbar) asks GitHub to gather fresh
+  headlines now and reloads when they are published (about a minute). On a phone
+  or in a browser the same button just reloads the page.
+- **Reading Lists** (third tab): every reading list Claude writes is saved by
+  date in `~/Library/Application Support/The Vigil/Reading lists/` and shown there.
 - **Intel summary** and **Reading list** (under the date) ask Claude for an
   S2-style intel update of everything gathered, or reading suggestions tied to
   the news. They default to Opus 5.5 at high effort; the panel's menus change

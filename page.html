@@ -53,7 +53,7 @@ body {
   font: 400 1rem/1.38 var(--type);
 }
 .page {
-  max-width: 1240px;
+  max-width: 1680px; /* wide enough to fill a full-width window; three columns stay readable */
   margin: 0 auto;
   padding-top: max(14px, env(safe-area-inset-top, 0px));
   padding-bottom: max(28px, env(safe-area-inset-bottom, 0px));
@@ -202,6 +202,9 @@ section h2 {
   font: 700 0.78rem/1 var(--type); letter-spacing: 0.08em; text-transform: uppercase;
 }
 .ask button:hover, .claude-bar button:hover { background: var(--ink); color: var(--paper); }
+.ask button:disabled { opacity: 0.55; cursor: default; background: var(--paper); color: var(--ink); }
+.refresh-status { margin: 0.5rem 0 0; font-size: 0.78rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.refresh-status.error { color: var(--bad); }
 .ask button:focus-visible, .claude-bar button:focus-visible, .claude-bar select:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
 #claude {
   width: min(900px, calc(100vw - 32px)); max-width: none; max-height: calc(100vh - 48px);
@@ -303,10 +306,12 @@ section { scroll-margin-top: max(12px, env(safe-area-inset-top, 0px)); }
   <header class="masthead">
     <h1>{{SITE_NAME}}</h1>
     <p class="dateline" id="dateline">Updated {{UPDATED_TEXT}}</p>
-    <div class="ask" id="ask" hidden>
-      <button type="button" id="ask-summary" data-task="summary">Intel summary</button>
-      <button type="button" id="ask-reading" data-task="reading">Reading list</button>
+    <div class="ask">
+      <button type="button" id="refresh">Refresh</button>
+      <button type="button" id="ask-summary" data-task="summary" hidden>Intel summary</button>
+      <button type="button" id="ask-reading" data-task="reading" hidden>Reading list</button>
     </div>
+    <p class="refresh-status" id="refresh-status" hidden></p>
     <nav class="jump" aria-label="Sections">{{NAV}}</nav>
   </header>
   <main class="columns">{{ECONOMY}}{{COLUMNS}}</main>
@@ -353,6 +358,7 @@ section { scroll-margin-top: max(12px, env(safe-area-inset-top, 0px)); }
             allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
   </div>
 </dialog>
+<script src="render.js"></script>
 <script>
 // Keep the "35m / 2h" ages true while the page sits open, show the build time
 // in this device's own clock, and fetch a fresh copy when you come back to it.
@@ -452,44 +458,10 @@ section { scroll-margin-top: max(12px, env(safe-area-inset-top, 0px)); }
   var modelNames = { "claude-opus-5-5": "Opus 5.5", "claude-fable-5-2": "Fable 5.2",
                      "claude-sonnet-5-5": "Sonnet 5.5", "claude-haiku-5-5": "Haiku 5.5" };
 
-  function escapeHtml(s) {
-    return s.replace(/[&<>"']/g, function (c) {
-      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
-    });
-  }
-  // Claude's answer can quote text from outside websites, so everything is
-  // escaped first and only https links are turned back into links.
-  function inline(s) {
-    s = escapeHtml(s);
-    s = s.replace(/\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
-    s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
-    s = s.replace(/(^|[^*\w])\*([^*\n]+)\*(?!\w)/g, "$1<em>$2</em>");
-    return s;
-  }
-  function renderMarkdown(text) {
-    var html = [], list = null;
-    function closeList() { if (list) { html.push("</" + list + ">"); list = null; } }
-    text.split("\n").forEach(function (raw) {
-      var line = raw.trim(), m;
-      if (!line) { closeList(); return; }
-      if ((m = line.match(/^#{1,4}\s+(.*)$/))) { closeList(); html.push("<h3>" + inline(m[1]) + "</h3>"); return; }
-      if ((m = line.match(/^[-*]\s+(.*)$/)) && !/^-[^-\s].*-$/.test(line)) {
-        if (list !== "ul") { closeList(); html.push("<ul>"); list = "ul"; }
-        html.push("<li>" + inline(m[1]) + "</li>"); return;
-      }
-      if ((m = line.match(/^\d+[.)]\s+(.*)$/))) {
-        if (list !== "ol") { closeList(); html.push("<ol>"); list = "ol"; }
-        html.push("<li>" + inline(m[1]) + "</li>"); return;
-      }
-      closeList();
-      if (/^\/\/.*\/\/$/.test(line) || /^-{3,}.*-{3,}$/.test(line)) { html.push('<p class="wire">' + inline(line) + "</p>"); return; }
-      if (/^-[^-].*-$/.test(line)) { html.push('<p class="wire-head">' + inline(line) + "</p>"); return; }
-      if (/^analyst comments?:/i.test(line)) { html.push('<p class="analyst">' + inline(line) + "</p>"); return; }
-      html.push("<p>" + inline(line) + "</p>");
-    });
-    closeList();
-    return html.join("");
-  }
+  // The Markdown formatter is shared with the Reading Lists page (render.js).
+  var renderMarkdown = window.VigilRender ? window.VigilRender.renderMarkdown : function (t) {
+    var p = document.createElement("p"); p.textContent = t; return p.outerHTML;
+  };
   function clock(ms) {
     var s = Math.floor(ms / 1000);
     return Math.floor(s / 60) + ":" + ("0" + (s % 60)).slice(-2);
@@ -526,15 +498,51 @@ section { scroll-margin-top: max(12px, env(safe-area-inset-top, 0px)); }
       if (!run.text && msg.text) { run.text = msg.text; out.innerHTML = renderMarkdown(run.text); }
       run.done = true; clearInterval(run.timer);
       setStatus("Done in " + clock(Date.now() - run.started) + " · " + (modelNames[msg.model] || msg.model || "") +
-        (msg.effort ? ", " + msg.effort + " effort" : "") + " · from headlines gathered " + (msg.built || ""));
+        (msg.effort ? ", " + msg.effort + " effort" : "") + " · from headlines gathered " + (msg.built || "") +
+        (msg.saved ? " · saved in the Reading Lists tab" : ""));
     } else if (msg.type === "error") {
       run.done = true; clearInterval(run.timer);
       setStatus(msg.message || "Something went wrong.", true);
     }
   };
+  // Refresh. In the Mac app it asks GitHub to gather fresh headlines now and
+  // reloads when they are published; anywhere else it reloads the page, which
+  // brings the newest copy (GitHub rebuilds it every 30 minutes).
+  var refreshButton = document.getElementById("refresh");
+  var refreshStatus = document.getElementById("refresh-status");
+  var refreshing = { started: 0, text: "", timer: null };
+  function showRefresh() {
+    refreshStatus.hidden = false;
+    refreshStatus.classList.remove("error");
+    refreshStatus.textContent = refreshing.text + " " + clock(Date.now() - refreshing.started);
+  }
+  refreshButton.addEventListener("click", function () {
+    if (!bridge) { location.reload(); return; }
+    bridge.postMessage({ kind: "refresh", id: 0 });
+  });
+  // The Mac app reports progress here, whichever button started the refresh.
+  window.vigilRefresh = function (msg) {
+    if (msg.state === "error") {
+      clearInterval(refreshing.timer);
+      refreshing.started = 0;
+      refreshButton.disabled = false;
+      refreshStatus.hidden = false;
+      refreshStatus.classList.add("error");
+      refreshStatus.textContent = msg.text;
+      return;
+    }
+    if (!refreshing.started) {
+      refreshing.started = Date.now();
+      refreshing.timer = setInterval(showRefresh, 1000);
+    }
+    refreshButton.disabled = true;
+    refreshing.text = msg.text;
+    showRefresh();
+  };
+
   if (bridge) {
-    document.getElementById("ask").hidden = false;
-    document.querySelectorAll(".ask button").forEach(function (b) {
+    document.querySelectorAll(".ask [data-task]").forEach(function (b) {
+      b.hidden = false;
       b.addEventListener("click", function () { startRun(b.dataset.task); });
     });
     document.getElementById("claude-run").addEventListener("click", function () { if (run.task) startRun(run.task); });
