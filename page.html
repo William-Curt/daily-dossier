@@ -174,12 +174,17 @@ a.tag:hover { background: var(--red); color: var(--paper); }
 /* Columns */
 .columns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2.6rem; align-items: start; }
 .col { display: grid; gap: 2.2rem; min-width: 0; }
+/* Section titles: a solid bar in the ink colour with the lettering knocked out,
+   so each section starts unmistakably and the background picture can't show through. */
 section h2 {
-  margin: 0 0 0.9rem;
-  padding-bottom: 0.3rem;
-  border-bottom: 2px solid var(--ink);
-  font-size: 0.82rem;
-  letter-spacing: 0.14em;
+  margin: 0 0 1rem;
+  padding: 0.4rem 0.65rem 0.35rem;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0.16em;
   text-transform: uppercase;
 }
 .feature { display: block; position: relative; margin-bottom: 0.9rem; }
