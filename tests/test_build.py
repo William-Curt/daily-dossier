@@ -352,6 +352,27 @@ class PodcastAudio(unittest.TestCase):
         self.assertIn('data-audio="https://pod/w27.mp3"', html)
 
 
+class SettingsFiles(unittest.TestCase):
+    """The settings files must read; a typo in one would stop every rebuild."""
+
+    def test_feeds_toml(self):
+        import tomllib
+        config = tomllib.loads(build.CONFIG.read_text(encoding="utf-8"))
+        self.assertTrue(config["site_name"])
+        for section in config["section"]:
+            self.assertIn(section.get("column", 1), (1, 2, 3), section["title"])
+            for feed in section.get("feeds", []):
+                self.assertTrue(feed["url"].startswith("https://"), feed["name"])
+        self.assertTrue(any(s.get("collect_pop_culture") for s in config["section"]))
+
+    def test_topics_and_prompts(self):
+        import tomllib
+        build.load_topics()
+        prompts = tomllib.loads(build.PROMPTS.read_text(encoding="utf-8"))
+        for task in ("summary", "reading"):
+            self.assertTrue(prompts["task"][task]["system"] and prompts["task"][task]["instruction"])
+
+
 class Readings(unittest.TestCase):
     config = {"readings": {"feed": "x", "link": "https://bible.usccb.org/daily-bible-reading"}}
 

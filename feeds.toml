@@ -235,6 +235,7 @@ feeds = [
 
 [[section]]
 title = "USCCB & U.S. Church"
+# (The Google search skips the day's readings, which have their own button.)
 column = 3
 max_items = 10
 max_per_feed = 4
@@ -242,8 +243,7 @@ max_age_days = 21
 feeds = [
   { name = "USCCB", url = "https://www.usccb.org/news.rss" },
   { name = "OSV News", url = "https://www.osvnews.com/feed/", max = 3 },
-  { name = "Google News", url = "https://news.google.com/rss/search?hl=en-US&gl=US&ceid=US:en&q=USCCB+OR+%22U.S.+bishops%22", source_from_title = true, max = 3,
-    skip_titles = ["Ordinary Time", "of Advent", "of Lent", "of Easter", "Christmas Time", "Daily Reading"] },  # the day's readings have their own button
+  { name = "Google News", url = "https://news.google.com/rss/search?hl=en-US&gl=US&ceid=US:en&q=USCCB+OR+%22U.S.+bishops%22", source_from_title = true, max = 3, skip_titles = ["Ordinary Time", "of Advent", "of Lent", "of Easter", "Christmas Time", "Daily Reading"] },
 ]
 
 [[section]]
