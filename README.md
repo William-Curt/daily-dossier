@@ -1,4 +1,4 @@
-# The Daily Dossier
+# The Vigil
 
 A one-page headline sheet in the style of the Drudge Report: top news and world
 news, S2 Underground's daily Wire and videos, OSINT and defence analysis, cars,

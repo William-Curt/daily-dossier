@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the Daily Dossier headline page.
+"""Build The Vigil, a one-page headline sheet.
 
     python3 build.py           fetch every feed in feeds.toml, write site/index.html
     python3 build.py --check   fetch every feed and report how each one did; write nothing
@@ -33,7 +33,7 @@ OUT = HERE / "site" / "index.html"
 
 # Sites see this name when the builder asks for their feed. It says plainly
 # what is asking instead of pretending to be a web browser.
-USER_AGENT = "Mozilla/5.0 (compatible; DailyDossier/1.0; personal feed reader)"
+USER_AGENT = "Mozilla/5.0 (compatible; TheVigil/1.0; personal feed reader)"
 TIMEOUT_S = 20
 MAX_BYTES = 8_000_000  # anything bigger than this is not a feed
 UTC = dt.timezone.utc
@@ -485,7 +485,7 @@ def render_page(config: dict, lead: list[dict], sections: list[tuple[dict, list[
     page = TEMPLATE.read_text(encoding="utf-8")
     for key, value in {
         "SITE_NAME": esc(config["site_name"]),
-        "SHORT_NAME": esc(config.get("short_name", "Dossier")),
+        "SHORT_NAME": esc(config.get("short_name", "Vigil")),
         "TAGLINE": esc(config.get("tagline", "")),
         "UPDATED_ISO": _iso(now),
         "UPDATED_TEXT": now.strftime("%d %b %Y, %H:%M UTC"),
@@ -662,7 +662,7 @@ def write_manifest(config: dict) -> None:
     an app: its name, icon, and that it opens in its own window."""
     manifest = {
         "name": config["site_name"],
-        "short_name": config.get("short_name", "Dossier"),
+        "short_name": config.get("short_name", "Vigil"),
         "description": config.get("tagline", ""),
         "start_url": "./",
         "scope": "./",

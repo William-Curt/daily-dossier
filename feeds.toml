@@ -1,4 +1,4 @@
-# The Daily Dossier: what the page shows.
+# The Vigil: what the page shows.
 #
 # Add, remove or move feeds here; the page rebuilds itself from this file.
 # Each feed has a name (printed after its headlines) and the address of its
@@ -22,8 +22,8 @@
 #   skip_shorts = true  leave out YouTube Shorts
 #   feature = true      the section's picture comes from this feed's newest headline
 
-site_name = "The Daily Dossier"
-short_name = "Dossier"  # the name under the icon on a phone's home screen
+site_name = "The Vigil"
+short_name = "Vigil"  # the name under the icon on a phone's home screen
 tagline = "News, intel, philosophy, theology and cars"
 fresh_minutes = 30  # on a first visit, headlines newer than this are red (after that: red = new since your last visit)
 
@@ -110,6 +110,46 @@ feeds = [
   { name = "The Guardian", url = "https://www.theguardian.com/world/rss" },
   { name = "DW", url = "https://rss.dw.com/rdf/rss-en-world" },
   { name = "France 24", url = "https://www.france24.com/en/rss" },
+]
+
+[[section]]
+title = "Morgantown & Mon County"
+column = 1
+max_items = 10
+max_per_feed = 3
+max_age_days = 7
+sort_by_topic = true
+feeds = [
+  { name = "Dominion Post", url = "https://www.dominionpost.com/feed/" },
+  { name = "WAJR", url = "https://wajr.com/feed/" },
+  { name = "WBOY", url = "https://www.wboy.com/news/monongalia/feed/" },
+  { name = "WVU Today", url = "https://wvutoday.wvu.edu/stories.rss", max = 2 },
+]
+
+[[section]]
+title = "West Virginia"
+column = 1
+max_items = 10
+max_per_feed = 3
+max_age_days = 5
+sort_by_topic = true
+feeds = [
+  { name = "WV MetroNews", url = "https://wvmetronews.com/feed/" },
+  { name = "West Virginia Watch", url = "https://westvirginiawatch.com/feed/" },
+  { name = "Mountain State Spotlight", url = "https://mountainstatespotlight.org/feed/" },
+  { name = "WDTV", url = "https://www.wdtv.com/arc/outboundfeeds/rss/?outputType=xml" },
+  { name = "WSAZ", url = "https://www.wsaz.com/arc/outboundfeeds/rss/?outputType=xml" },
+  { name = "WBOY", url = "https://www.wboy.com/news/west-virginia/feed/" },
+]
+
+[[section]]
+title = "Diocese of Wheeling-Charleston"
+column = 1
+max_items = 4
+max_per_feed = 4
+max_age_days = 120  # the diocese posts every few weeks
+feeds = [
+  { name = "Diocese of Wheeling-Charleston", url = "https://dwc.org/feed/" },
 ]
 
 [[section]]

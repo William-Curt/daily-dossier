@@ -100,11 +100,14 @@ a.tag:hover { background: var(--red); color: var(--paper); }
   position: fixed; inset: 0; z-index: -1; pointer-events: none;
   background: url("backdrop.jpg") center / contain no-repeat;
   opacity: var(--backdrop-opacity);
+  /* The stencil's paper is light grey, not white; raising the contrast turns it
+     pure white so no rectangle shows around the picture. */
+  filter: grayscale(1) brightness(1.12) contrast(1.6);
   mix-blend-mode: multiply;
 }
 :root { --backdrop-opacity: 0.13; }
 @media (prefers-color-scheme: dark) {
-  .backdrop { filter: invert(1); mix-blend-mode: screen; }
+  .backdrop { filter: grayscale(1) brightness(1.12) contrast(1.6) invert(1); mix-blend-mode: screen; }
   :root { --backdrop-opacity: 0.11; }
 }
 
