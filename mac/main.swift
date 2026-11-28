@@ -786,6 +786,8 @@ final class SidePanel: NSObject, WKNavigationDelegate, WKUIDelegate {
     var onArticleChanged: ((ArticleInfo) -> Void)?
     /// A video or audio chosen from the list plays again in the player.
     var onPlay: ((ReadEntry) -> Void)?
+    /// The pane was closed (the chat card about its article goes with it).
+    var onClose: (() -> Void)?
 
     private var todayName = ReadingLog.dayName(Date())
     private var today: [ReadEntry] = []
@@ -1110,6 +1112,7 @@ final class SidePanel: NSObject, WKNavigationDelegate, WKUIDelegate {
     func close() {
         dock.isHidden = true
         showingReadings = false
+        onClose?()
         for view in pages.values {
             view.evaluateJavaScript("document.querySelectorAll('video,audio').forEach(function(m){m.pause()})")
         }
@@ -1483,9 +1486,9 @@ final class ArticleChat: NSObject, WKScriptMessageHandler, WKNavigationDelegate,
             ?? ChatRecord(url: article.url, title: article.title, source: article.source,
                           started: Date(), updated: Date(), messages: [])
         titleLabel.stringValue = "Ask Claude · " + article.title
-        if !placed, let box = container?.bounds {   // first time: lower right, over the article
+        if !placed, let box = container?.bounds {   // first time: top right, over the article, clear of the player
             left.constant = box.width - width.constant - 40
-            top.constant = box.height - height.constant - 40
+            top.constant = 56
             placed = true
         }
         clamp()
@@ -1503,6 +1506,10 @@ final class ArticleChat: NSObject, WKScriptMessageHandler, WKNavigationDelegate,
         job.stop()
         card.isHidden = true
     }
+
+    /// Hides the card when the reading pane closes. An answer still coming in
+    /// carries on and is saved; the card shows it when opened again.
+    func hide() { card.isHidden = true }
 
     private func pushConversation() {
         guard ready, let record else { return }
@@ -1572,6 +1579,7 @@ final class ArticleChat: NSObject, WKScriptMessageHandler, WKNavigationDelegate,
                               self.onSaved?()
                           }
                           if self.article?.url == url {
+                              self.pushConversation()
                               tell(self.webView, "vigilChatReply", ["type": "done", "text": reply])
                           }
                       },
@@ -1727,13 +1735,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
             ])
         }
         window.contentView = holder
-        bridge.side.attach(to: holder)     // the reading pane sits above the pages...
-        bridge.player.attach(to: holder)   // ...and the player above it, so audio stays in view while you read
-        // Headlines and reading-list links open in the reading pane, beside the page.
-        chat.attach(to: holder)            // the chat card floats above everything
+        bridge.side.attach(to: holder)     // the reading pane sits above the pages,
+        chat.attach(to: holder)            // the chat card floats above the pane,
+        bridge.player.attach(to: holder)   // and the player is on top, so a video is never hidden
         bridge.side.onAsk = { [weak self] info in self?.chat.show(for: info) }
         bridge.side.onArticleChanged = { [weak self] info in self?.chat.follow(info) }
-        chat.onSaved = { [weak self] in self?.bridge.side.refreshList() }
+        bridge.side.onClose = { [weak self] in self?.chat.hide() }
+        chat.onSaved = { [weak self] in
+            guard let self else { return }
+            self.bridge.side.refreshList()   // the article's row shows "· chat"
+            if self.pages[3].loaded { self.bridge.sendLibrary(to: self.pages[3].webView) }   // and the Library lists it
+        }
         // A video or audio clicked in Seen Today plays again in the player.
         bridge.side.onPlay = { [weak self] entry in
             guard let player = self?.bridge.player else { return }
