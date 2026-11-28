@@ -28,9 +28,18 @@ for size in (16, 32, 128, 256, 512):
 EOF
 iconutil -c icns build/AppIcon.iconset -o "$APP/Contents/Resources/AppIcon.icns"
 
-# Signed for this Mac only ("-" = no developer certificate); Apple-silicon Macs
-# will not open an unsigned app.
-codesign --force --sign - "$APP"
+# Signed for this Mac only; Apple-silicon Macs will not open an unsigned app.
+# With the self-signed "The Vigil Local Signing" certificate (made once in
+# Keychain Access; see README) every build has the same identity, so the
+# keychain keeps trusting the app. Without it the app is signed ad hoc ("-"),
+# which macOS treats as a new app after every rebuild.
+IDENTITY="The Vigil Local Signing"
+if security find-certificate -c "$IDENTITY" >/dev/null 2>&1; then
+  codesign --force --sign "$IDENTITY" "$APP"
+else
+  echo "No \"$IDENTITY\" certificate: signing ad hoc (the keychain will ask again after this rebuild)."
+  codesign --force --sign - "$APP"
+fi
 
 mkdir -p "$HOME/Applications"
 rm -rf "$HOME/Applications/The Vigil.app"

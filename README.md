@@ -80,6 +80,13 @@ It opens in its own window, refreshes itself when you come back to it after
 `sh mac/build_app.sh` builds `The Vigil.app` and puts it in your
 Applications folder (the one in your home folder). Drag it to the Dock.
 
+Once, before building: in Keychain Access choose **Certificate Assistant →
+Create a Certificate**, name it `The Vigil Local Signing`, Identity Type
+**Self Signed Root**, Certificate Type **Code Signing**. The build signs with
+it, so every build has the same identity and macOS's keychain questions
+(e.g. "The Vigil WebCrypto Master Key") are answered once, not after every
+rebuild. Without it the build still works, signed ad hoc.
+
 - One window, four pages: **Headlines** (this site), **Situation Map**
   (monitor-the-situation.com), **Intel** and **Library**, switched from the toolbar,
   with ⌘1 to ⌘4, or ⌃Tab. Each stays loaded once opened, so the map keeps
