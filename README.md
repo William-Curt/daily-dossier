@@ -84,7 +84,9 @@ Applications folder (the one in your home folder). Drag it to the Dock.
   (monitor-the-situation.com) and **Reading Lists**, switched from the toolbar,
   with ⌘1 / ⌘2 / ⌘3, or ⌃Tab. Each stays loaded once opened, so the map keeps
   its place. ⌘R reloads the page you're on; ⇧⌘R gathers fresh headlines.
-- Headlines open in your normal browser. Videos and S2's audio play in a
+- Headlines open in a reading pane on the right of the window, beside the
+  headlines (⌘-click opens one in your normal browser instead; the pane's ↗ does
+  the same for the article you're reading). Videos and S2's audio play in a
   player docked in the window's bottom-right corner, which stays put while you
   switch pages. Videos open on YouTube's own page there, so after
   **Player → Sign in to YouTube…** your account applies (no ads with YouTube Premium).

@@ -24,8 +24,19 @@ let repository = "William-Curt/daily-dossier"   // where GitHub rebuilds the hea
 final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
     let webView: WKWebView
     let home: URL
-    /// Addresses that open inside this page; anything else opens in the normal browser.
+    /// Addresses that open inside this page; anything else goes to `openElsewhere`.
     let staysInside: (URL) -> Bool
+    /// Where other links go: the reading pane for the headlines, the normal
+    /// browser if not set. A ⌘-click always goes to the browser.
+    var openElsewhere: ((URL) -> Void)?
+
+    private func openOutside(_ url: URL, _ action: WKNavigationAction) {
+        if let openElsewhere, !action.modifierFlags.contains(.command) {
+            openElsewhere(url)
+        } else {
+            NSWorkspace.shared.open(url)
+        }
+    }
 
     init(home: URL, staysInside: @escaping (URL) -> Bool, messages: WKScriptMessageHandler? = nil,
          pinchToZoom: Bool = true) {
@@ -67,14 +78,14 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
         // and new-window links are handled below.
         if action.targetFrame == nil || action.targetFrame?.isMainFrame == false { return .allow }
         if ["about", "blob", "data"].contains(url.scheme ?? "") || staysInside(url) { return .allow }
-        NSWorkspace.shared.open(url)   // e.g. a headline: read it in the normal browser
+        openOutside(url, action)
         return .cancel
     }
 
-    // Links that ask for a new window (target="_blank": every headline) open in the normal browser.
+    // Links that ask for a new window (target="_blank": every headline).
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        if let url = action.request.url { NSWorkspace.shared.open(url) }
+        if let url = action.request.url { openOutside(url, action) }
         return nil
     }
 }
@@ -623,23 +634,29 @@ final class Player: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 }
 
-/// Today's Mass readings in a tall panel docked on the right of the window,
-/// above the pages, so they can be read without leaving The Vigil. It shows the
-/// USCCB's own page (which won't appear inside another web page, but can here).
+/// The reading pane: articles and today's readings open here, on the right of
+/// the window above the pages, so you can read without leaving The Vigil and
+/// the headlines stay in view on the left. Links inside it stay inside it.
 @MainActor
-final class Reader: NSObject, WKNavigationDelegate, WKUIDelegate {
+final class SidePanel: NSObject, WKNavigationDelegate, WKUIDelegate {
     let dock = NSView()
     private let webView: WKWebView
-    nonisolated static let defaultURL = URL(string: "https://bible.usccb.org/daily-bible-reading")!
+    private let titleLabel = NSTextField(labelWithString: "")
+    private var backButton: NSButton!
+    private var fixedTitle: String?
+    private(set) var showingReadings = false
+    nonisolated static let readingsURL = URL(string: "https://bible.usccb.org/daily-bible-reading")!
 
     override init() {
         let config = WKWebViewConfiguration()
         config.applicationNameForUserAgent = "Version/18.0 Safari/605.1.15"
+        config.mediaTypesRequiringUserActionForPlayback = .all   // articles don't start playing by themselves
         webView = WKWebView(frame: .zero, configuration: config)
         super.init()
         webView.navigationDelegate = self
         webView.uiDelegate = self
-        webView.allowsMagnification = true   // pinch to zoom, as on the other pages
+        webView.allowsMagnification = true                  // pinch to zoom
+        webView.allowsBackForwardNavigationGestures = true  // two-finger swipe to go back
 
         dock.wantsLayer = true
         dock.layer?.cornerRadius = 10
@@ -649,17 +666,17 @@ final class Reader: NSObject, WKNavigationDelegate, WKUIDelegate {
         dock.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
         dock.isHidden = true
 
-        let title = NSTextField(labelWithString: "Daily readings · USCCB")
-        title.font = .systemFont(ofSize: 11, weight: .semibold)
-        let close = NSButton(image: NSImage(systemSymbolName: "xmark", accessibilityDescription: "Close the readings")!,
-                             target: self, action: #selector(closeTapped))
-        close.isBordered = false
-        close.toolTip = "Close the readings"
-        let spacer = NSView()
-        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let bar = NSStackView(views: [title, spacer, close])
+        titleLabel.font = .systemFont(ofSize: 11, weight: .semibold)
+        titleLabel.lineBreakMode = .byTruncatingTail
+        titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        titleLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        backButton = button("chevron.left", "Back", #selector(goBack))
+        let browser = button("arrow.up.forward.app", "Open in your browser", #selector(openInBrowser))
+        let close = button("xmark", "Close", #selector(closeTapped))
+        let bar = NSStackView(views: [backButton, titleLabel, browser, close])
         bar.orientation = .horizontal
-        bar.edgeInsets = NSEdgeInsets(top: 0, left: 10, bottom: 0, right: 6)
+        bar.spacing = 8
+        bar.edgeInsets = NSEdgeInsets(top: 0, left: 8, bottom: 0, right: 6)
         for view in [bar, webView] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             dock.addSubview(view)
@@ -676,32 +693,78 @@ final class Reader: NSObject, WKNavigationDelegate, WKUIDelegate {
         ])
     }
 
+    private func button(_ symbol: String, _ help: String, _ action: Selector) -> NSButton {
+        let b = NSButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: help)!,
+                         target: self, action: action)
+        b.isBordered = false
+        b.toolTip = help
+        return b
+    }
+
+    /// About half the window wide (480 to 920 points), full height.
     func attach(to container: NSView) {
         dock.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(dock)
+        let share = dock.widthAnchor.constraint(equalTo: container.widthAnchor, multiplier: 0.46)
+        share.priority = .defaultHigh
         NSLayoutConstraint.activate([
             dock.topAnchor.constraint(equalTo: container.topAnchor, constant: 12),
             dock.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -12),
             dock.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -16),
-            dock.widthAnchor.constraint(equalToConstant: 560),
+            share,
+            dock.widthAnchor.constraint(greaterThanOrEqualToConstant: 480),
+            dock.widthAnchor.constraint(lessThanOrEqualToConstant: 920),
         ])
     }
 
-    /// Only the USCCB's Bible site opens here.
-    func show(_ url: URL = Reader.defaultURL) {
-        guard url.scheme == "https", url.host == "bible.usccb.org" else { return }
+    /// Opens an article (or any https page) in the pane.
+    func show(_ url: URL, title: String? = nil) {
+        guard url.scheme == "https" || url.scheme == "http" else { return }
+        fixedTitle = title
+        showingReadings = url.host == SidePanel.readingsURL.host
+        titleLabel.stringValue = title ?? url.host ?? ""
+        backButton.isEnabled = false
         dock.isHidden = false
         webView.load(URLRequest(url: url))
     }
 
+    func showReadings(_ url: URL = SidePanel.readingsURL) {
+        guard url.host == SidePanel.readingsURL.host else { return }
+        show(url, title: "Daily readings · USCCB")
+    }
+
     var isOpen: Bool { !dock.isHidden }
 
-    @objc func closeTapped() { close() }
-    func close() { dock.isHidden = true }
+    @objc func goBack() { webView.goBack() }
 
+    @objc func openInBrowser() {
+        if let url = webView.url { NSWorkspace.shared.open(url) }
+    }
+
+    @objc func closeTapped() { close() }
+
+    func close() {
+        dock.isHidden = true
+        showingReadings = false
+        webView.load(URLRequest(url: URL(string: "about:blank")!))   // stops anything playing in the article
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        backButton.isEnabled = webView.canGoBack
+        if fixedTitle == nil, let title = webView.title, !title.isEmpty {
+            titleLabel.stringValue = title
+        }
+    }
+
+    // A link that wants a new window opens in this pane too; ⌘-click goes to the browser.
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        if let url = action.request.url { NSWorkspace.shared.open(url) }
+        guard let url = action.request.url else { return nil }
+        if action.modifierFlags.contains(.command) {
+            NSWorkspace.shared.open(url)
+        } else {
+            webView.load(URLRequest(url: url))
+        }
         return nil
     }
 }
@@ -722,7 +785,7 @@ final class Bridge: NSObject, WKScriptMessageHandler {
     let claude = ClaudeRunner()
     let refresher = Refresher()
     let player = Player()
-    let reader = Reader()
+    let side = SidePanel()
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame,
@@ -739,7 +802,7 @@ final class Bridge: NSObject, WKScriptMessageHandler {
         case "refresh":
             refresher.start()
         case "readings":
-            reader.show((body["url"] as? String).flatMap(URL.init(string:)) ?? Reader.defaultURL)
+            side.showReadings((body["url"] as? String).flatMap(URL.init(string:)) ?? SidePanel.readingsURL)
         case "play":
             let title = body["title"] as? String ?? ""
             if let video = body["video"] as? String {
@@ -808,8 +871,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
             ])
         }
         window.contentView = holder
-        bridge.reader.attach(to: holder)   // the readings panel sits above the pages...
+        bridge.side.attach(to: holder)     // the reading pane sits above the pages...
         bridge.player.attach(to: holder)   // ...and the player above it, so audio stays in view while you read
+        // Headlines and reading-list links open in the reading pane, beside the page.
+        for page in [pages[0], pages[2]] {
+            page.openElsewhere = { [weak self] url in self?.bridge.side.show(url) }
+        }
 
         switcher.segmentCount = names.count
         for (i, name) in names.enumerated() {
@@ -879,7 +946,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
     @objc func actualSize(_ sender: Any?) { setZoom(1) }
 
     @objc func toggleReadings(_ sender: Any?) {
-        if bridge.reader.isOpen { bridge.reader.close() } else { bridge.reader.show() }
+        if bridge.side.isOpen && bridge.side.showingReadings { bridge.side.close() } else { bridge.side.showReadings() }
     }
 
     @objc func signInToYouTube(_ sender: Any?) { bridge.player.signInToYouTube() }
