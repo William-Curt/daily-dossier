@@ -425,53 +425,132 @@ final class Refresher {
 
 // MARK: - Player
 
-/// A small floating window for videos and S2's audio. It stays above other
-/// windows, so you can keep reading the headlines or watching the map, and
-/// playback carries on across the tabs.
+/// The player, docked in the bottom-right corner of the main window, on top of
+/// the pages. It stays put when you switch between Headlines, Situation Map and
+/// Reading Lists, so a video or S2's audio keeps playing in context.
 ///
 /// Videos open on YouTube's own page here, not inside the headlines page: a
 /// player inside another site's page can't see your YouTube sign-in (Safari's
 /// engine keeps sites' sign-ins apart), so it would always show ads. All of the
 /// app's pages share one cookie store, so signing in here once is enough.
 @MainActor
-final class Player: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate {
-    private var panel: NSPanel?
-    private var webView: WKWebView?
+final class Player: NSObject, WKNavigationDelegate, WKUIDelegate {
+    let dock = NSView()
+    private let webView: WKWebView
+    private let titleLabel = NSTextField(labelWithString: "")
+    private var sizeButton: NSButton!
+    private var width: NSLayoutConstraint!
+    private var height: NSLayoutConstraint!
+    private enum Mode { case audio, video, signIn }
+    private var mode = Mode.video
+    private var large = false
+    static let header: CGFloat = 30
 
-    private func open(title: String) -> WKWebView {
-        if let webView, let panel {
-            panel.title = title
-            panel.orderFront(nil)
-            return webView
-        }
+    override init() {
         let config = WKWebViewConfiguration()
         config.mediaTypesRequiringUserActionForPlayback = []
         config.preferences.isElementFullscreenEnabled = true
         config.applicationNameForUserAgent = "Version/18.0 Safari/605.1.15"
-        let view = WKWebView(frame: .zero, configuration: config)
-        view.navigationDelegate = self
-        view.uiDelegate = self
-        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 720, height: 460),
-                            styleMask: [.titled, .closable, .resizable, .utilityWindow],
-                            backing: .buffered, defer: false)
-        panel.title = title
-        panel.isFloatingPanel = true
-        panel.hidesOnDeactivate = false    // keeps playing in view while you use other apps
-        panel.isReleasedWhenClosed = false
-        panel.contentView = view
-        panel.delegate = self
-        panel.center()
-        panel.setFrameAutosaveName("TheVigilPlayer")   // remembers where you put it
-        panel.orderFront(nil)
-        self.panel = panel
-        self.webView = view
-        return view
+        // On YouTube's page, hide the site's top bar so the video sits at the top of the dock.
+        let css = "#masthead-container{display:none!important}ytd-app{--ytd-masthead-height:0px!important}" +
+                  "#page-manager{margin-top:0!important}"
+        let hideTopBar = "if (location.hostname.endsWith('youtube.com')) {" +
+            "var s = document.createElement('style'); s.textContent = \(jsonString(css));" +
+            "document.documentElement.appendChild(s); }"
+        config.userContentController.addUserScript(
+            WKUserScript(source: hideTopBar, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        webView = WKWebView(frame: .zero, configuration: config)
+        super.init()
+        webView.navigationDelegate = self
+        webView.uiDelegate = self
+        build()
+    }
+
+    private func build() {
+        dock.wantsLayer = true
+        dock.layer?.cornerRadius = 10
+        dock.layer?.masksToBounds = true
+        dock.layer?.borderWidth = 1
+        dock.layer?.borderColor = NSColor.separatorColor.cgColor
+        dock.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+        dock.isHidden = true
+
+        titleLabel.font = .systemFont(ofSize: 11, weight: .semibold)
+        titleLabel.lineBreakMode = .byTruncatingTail
+        titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        sizeButton = symbolButton("arrow.up.left.and.arrow.down.right", "Larger", #selector(toggleSize))
+        let closeButton = symbolButton("xmark", "Close the player", #selector(closeTapped))
+        let bar = NSStackView(views: [titleLabel, sizeButton, closeButton])
+        bar.orientation = .horizontal
+        bar.spacing = 6
+        bar.edgeInsets = NSEdgeInsets(top: 0, left: 10, bottom: 0, right: 6)
+
+        for view in [bar, webView] as [NSView] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            dock.addSubview(view)
+        }
+        NSLayoutConstraint.activate([
+            bar.topAnchor.constraint(equalTo: dock.topAnchor),
+            bar.leadingAnchor.constraint(equalTo: dock.leadingAnchor),
+            bar.trailingAnchor.constraint(equalTo: dock.trailingAnchor),
+            bar.heightAnchor.constraint(equalToConstant: Self.header),
+            webView.topAnchor.constraint(equalTo: bar.bottomAnchor),
+            webView.leadingAnchor.constraint(equalTo: dock.leadingAnchor),
+            webView.trailingAnchor.constraint(equalTo: dock.trailingAnchor),
+            webView.bottomAnchor.constraint(equalTo: dock.bottomAnchor),
+        ])
+    }
+
+    private func symbolButton(_ symbol: String, _ help: String, _ action: Selector) -> NSButton {
+        let button = NSButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: help)!,
+                              target: self, action: action)
+        button.isBordered = false
+        button.toolTip = help
+        return button
+    }
+
+    /// Puts the dock in the window's bottom-right corner, above the pages.
+    func attach(to container: NSView) {
+        dock.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(dock)   // added last, so it sits on top of the pages
+        width = dock.widthAnchor.constraint(equalToConstant: 480)
+        height = dock.heightAnchor.constraint(equalToConstant: 300)
+        NSLayoutConstraint.activate([
+            dock.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -16),
+            dock.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -16),
+            width, height,
+        ])
+    }
+
+    /// Video: 16:9 plus the title strip, small or large. Audio: a slim bar.
+    private func resize() {
+        switch mode {
+        case .audio:
+            width.constant = 440; height.constant = Self.header + 62
+        case .video:
+            let w: CGFloat = large ? 800 : 480
+            width.constant = w; height.constant = Self.header + w * 9 / 16
+        case .signIn:
+            width.constant = 520; height.constant = 620
+        }
+        sizeButton.isHidden = mode == .audio
+        sizeButton.image = NSImage(systemSymbolName: large ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                                   accessibilityDescription: large ? "Smaller" : "Larger")
+        sizeButton.toolTip = large ? "Smaller" : "Larger"
+    }
+
+    private func show(_ mode: Mode, title: String) {
+        self.mode = mode
+        titleLabel.stringValue = title
+        resize()
+        dock.isHidden = false
     }
 
     func play(video id: String, title: String) {
         guard id.range(of: "^[A-Za-z0-9_-]{11}$", options: .regularExpression) != nil,
               let url = URL(string: "https://www.youtube.com/watch?v=\(id)") else { return }
-        open(title: title.isEmpty ? "Video" : title).load(URLRequest(url: url))
+        show(.video, title: title.isEmpty ? "Video" : title)
+        webView.load(URLRequest(url: url))
     }
 
     func play(audio address: String, title: String) {
@@ -480,39 +559,35 @@ final class Player: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDelega
         <!doctype html><html><head><meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <style>
-        :root { --paper: #fff; --ink: #15171a; --muted: #646a73; color-scheme: light; }
-        @media (prefers-color-scheme: dark) { :root { --paper: #111315; --ink: #e8e9eb; --muted: #9198a2; color-scheme: dark; } }
-        body { margin: 0; padding: 22px; background: var(--paper); color: var(--ink);
-               font: 700 15px/1.4 "Courier Prime", "Courier New", Courier, monospace; }
-        p { margin: 0 0 4px; } small { color: var(--muted); font-weight: 400; }
-        audio { width: 100%; margin-top: 16px; }
+        :root { color-scheme: light dark; }
+        body { margin: 0; padding: 10px 12px; background: Canvas; }
+        audio { width: 100%; }
         </style></head><body>
-        <p id="t"></p><small>S2 Underground · audio</small>
         <audio id="a" controls autoplay></audio>
-        <script>
-        document.getElementById("t").textContent = \(jsonString(title));
-        document.getElementById("a").src = \(jsonString(url.absoluteString));
-        </script></body></html>
+        <script>document.getElementById("a").src = \(jsonString(url.absoluteString));</script>
+        </body></html>
         """
-        let view = open(title: title.isEmpty ? "Audio" : title)
-        view.loadHTMLString(page, baseURL: siteURL)
-        if let panel, panel.frame.height > 260 {   // an audio player needs little room
-            panel.setContentSize(NSSize(width: panel.frame.width, height: 150))
-        }
+        show(.audio, title: title.isEmpty ? "S2 Underground · audio" : title + " · audio")
+        webView.loadHTMLString(page, baseURL: siteURL)
     }
 
     func signInToYouTube() {
         let address = "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2F"
         guard let url = URL(string: address) else { return }
-        let view = open(title: "Sign in to YouTube")
-        if let panel, panel.frame.height < 600 { panel.setContentSize(NSSize(width: 520, height: 680)) }
-        view.load(URLRequest(url: url))
+        show(.signIn, title: "Sign in to YouTube")
+        webView.load(URLRequest(url: url))
     }
 
-    func close() { panel?.close() }
+    @objc func toggleSize() {
+        large.toggle()
+        resize()
+    }
 
-    func windowWillClose(_ notification: Notification) {
-        webView?.load(URLRequest(url: URL(string: "about:blank")!))   // stops the sound
+    @objc func closeTapped() { close() }
+
+    func close() {
+        webView.load(URLRequest(url: URL(string: "about:blank")!))   // stops the sound
+        dock.isHidden = true
     }
 
     // Links that want a new window open in the normal browser.
@@ -618,6 +693,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
             ])
         }
         window.contentView = holder
+        bridge.player.attach(to: holder)   // the docked player sits above all three pages
 
         switcher.segmentCount = names.count
         for (i, name) in names.enumerated() {

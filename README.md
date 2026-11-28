@@ -84,7 +84,10 @@ Applications folder (the one in your home folder). Drag it to the Dock.
   (monitor-the-situation.com) and **Reading Lists**, switched from the toolbar,
   with ⌘1 / ⌘2 / ⌘3, or ⌃Tab. Each stays loaded once opened, so the map keeps
   its place. ⌘R reloads the page you're on; ⇧⌘R gathers fresh headlines.
-- Headlines open in your normal browser; videos play inside the app.
+- Headlines open in your normal browser. Videos and S2's audio play in a
+  player docked in the window's bottom-right corner, which stays put while you
+  switch pages. Videos open on YouTube's own page there, so after
+  **Player → Sign in to YouTube…** your account applies (no ads with YouTube Premium).
 - **Refresh** (under the date, and in the toolbar) asks GitHub to gather fresh
   headlines now and reloads when they are published (about a minute). On a phone
   or in a browser the same button just reloads the page.
