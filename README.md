@@ -80,16 +80,18 @@ It opens in its own window, refreshes itself when you come back to it after
 `sh mac/build_app.sh` builds `The Vigil.app` and puts it in your
 Applications folder (the one in your home folder). Drag it to the Dock.
 
-- One window, three pages: **Headlines** (this site), **Situation Map**
-  (monitor-the-situation.com) and **Reading Lists**, switched from the toolbar,
-  with ⌘1 / ⌘2 / ⌘3, or ⌃Tab. Each stays loaded once opened, so the map keeps
+- One window, four pages: **Headlines** (this site), **Situation Map**
+  (monitor-the-situation.com), **Intel** and **Library**, switched from the toolbar,
+  with ⌘1 to ⌘4, or ⌃Tab. Each stays loaded once opened, so the map keeps
   its place. ⌘R reloads the page you're on; ⇧⌘R gathers fresh headlines.
 - Headlines open in a reading pane on the right of the window, beside the
   headlines (which keep your zoom; articles open at normal size). Each one you open joins the list
   down the pane's left edge and stays loaded (up to ten), so you can flip
   between several; ⇧-click queues one without leaving the article you're on.
-  The list is saved per day in `~/Library/Application Support/The Vigil/Read/`:
-  **Today's Reading** (toolbar, ⌘E) shows today's and the past week's.
+  The videos and audio you play from the headlines join the same list (▶ and ♪;
+  click one to play it again). The list is saved per day in
+  `~/Library/Application Support/The Vigil/Read/`: **Seen Today** (toolbar, ⌘E)
+  shows today's and the past week's.
   ⌘-click opens a headline in your normal browser instead; the pane's ↗ does the
   same for the article you're reading.
 - Videos and S2's audio play in a
@@ -100,13 +102,22 @@ Applications folder (the one in your home folder). Drag it to the Dock.
   panel on the right (⌘D); the line under the date names the day in the Church's calendar.
 - If YouTube sign-in fails in the app, the player's ↗ button continues the video in your
   normal browser at the same second.
-- Zoom: pinch on the trackpad (Headlines and Reading Lists; the map keeps its own
+- Zoom: pinch on the trackpad (Headlines, Intel and Library; the map keeps its own
   pinch), or ⌘= / ⌘− / ⌘0 for a larger or smaller text size, remembered per page.
 - **Refresh** (under the date, and in the toolbar) asks GitHub to gather fresh
   headlines now and reloads when they are published (about a minute). On a phone
   or in a browser the same button just reloads the page.
-- **Reading Lists** (third tab): every reading list Claude writes is saved by
-  date in `~/Library/Application Support/The Vigil/Reading lists/` and shown there.
+- **Intel** (third tab): every Intel Summary Claude writes is saved with the time
+  it was written, in `~/Library/Application Support/The Vigil/Intel summaries/`,
+  and listed there newest first; each says when its headlines were gathered.
+- **Library** (fourth tab): the saved **Reading lists** (in `.../The Vigil/Reading lists/`)
+  and **Article chats** (in `.../The Vigil/Chats/`), each chat shown with the article it
+  came from.
+- **Ask Claude about an article**: the speech-bubble button in the reading pane opens
+  a chat card that floats over the article; drag it by its top strip, resize it from
+  its corner. It defaults to Opus 5.5 at medium effort (menus on the card change
+  that). Claude gets the article's text and the conversation so far, with no tools.
+  The chat is saved with the article, and the article's row in Seen Today shows "· chat".
 - **Intel summary** and **Reading list** (under the date) ask Claude for an
   S2-style intel update of everything gathered, or reading suggestions tied to
   the news. They default to Opus 5.5 at high effort; the panel's menus change

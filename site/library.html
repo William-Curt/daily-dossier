@@ -3,27 +3,30 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Reading Lists · The Vigil</title>
+<title>Library · The Vigil</title>
 <link rel="icon" href="icons/icon-192.png" type="image/png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Courier+Prime:ital,wght@0,400;0,700;1,400&display=swap">
 <style>
-/* Layout: the dates of saved reading lists down the left, the chosen list on the
-   right; on a phone the dates sit above it. Same tokens as the headlines page. */
+/* What the Mac app has saved: Intel Summaries (their own tab, ?view=intel),
+   and in the Library tab, Reading lists and Article chats. A list of saved
+   items down the left, the chosen one on the right; on a phone, list above. */
 :root {
   --paper: #ffffff;
   --ink: #15171a;
   --muted: #646a73;
   --rule: #d8dbe0;
   --red: #c4161c;
+  --you: #eef0f3;
   --type: "Courier Prime", "Courier New", Courier, monospace;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
-  :root { --paper: #111315; --ink: #e8e9eb; --muted: #9198a2; --rule: #2b2f35; --red: #ff5f57; color-scheme: dark; }
+  :root { --paper: #111315; --ink: #e8e9eb; --muted: #9198a2; --rule: #2b2f35; --red: #ff5f57; --you: #1f2226; color-scheme: dark; }
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }   /* .views sets display: flex, which would otherwise win */
 body { margin: 0; background: var(--paper); color: var(--ink); font: 400 1rem/1.5 var(--type); }
 .page {
   max-width: 1680px; margin: 0 auto;
@@ -39,20 +42,24 @@ button {
   padding: 0.45rem 0.8rem; cursor: pointer; border: 2px solid var(--ink); background: var(--paper); color: var(--ink);
   font: 700 0.75rem/1 var(--type); letter-spacing: 0.08em; text-transform: uppercase;
 }
-button:hover { background: var(--ink); color: var(--paper); }
+button:hover, button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
 button:focus-visible, a:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
-.library { display: grid; grid-template-columns: minmax(14rem, 18rem) minmax(0, 1fr); gap: 2.4rem; margin-top: 1.6rem; align-items: start; }
-.dates { display: grid; gap: 0.15rem; position: sticky; top: 1rem; }
-.dates button {
+.views { display: flex; gap: 0.5rem; margin-top: 1rem; }
+.library { display: grid; grid-template-columns: minmax(14rem, 20rem) minmax(0, 1fr); gap: 2.4rem; margin-top: 1.4rem; align-items: start; }
+.list { display: grid; gap: 0.15rem; position: sticky; top: 1rem; max-height: calc(100vh - 2rem); overflow-y: auto; }
+.list h2 { margin: 0.8rem 0 0.2rem; font-size: 0.72rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
+.list button {
   display: block; width: 100%; text-align: left; border: 0; border-left: 3px solid transparent;
   padding: 0.55rem 0.7rem; font-weight: 400; text-transform: none; letter-spacing: 0; line-height: 1.35;
 }
-.dates button:hover { background: transparent; color: var(--ink); border-left-color: var(--rule); }
-.dates button[aria-current="true"] { border-left-color: var(--red); font-weight: 700; }
-.dates small { display: block; color: var(--muted); font-size: 0.72rem; }
+.list button:hover { background: transparent; color: var(--ink); border-left-color: var(--rule); }
+.list button[aria-current="true"] { border-left-color: var(--red); font-weight: 700; background: transparent; color: var(--ink); }
+.list small { display: block; color: var(--muted); font-size: 0.72rem; font-weight: 400; }
 .empty { color: var(--muted); font-style: italic; }
 article { min-width: 0; max-width: 80ch; }
 article .info { margin: 0 0 1.2rem; color: var(--muted); font-size: 0.8rem; }
+article .from { margin: 0 0 1rem; padding: 0.7rem 0.9rem; border-left: 3px solid var(--red); background: var(--you); }
+article .from p { margin: 0; }
 article h2 { margin: 0 0 0.3rem; font-size: 1.3rem; }
 article h3 { margin: 1.4rem 0 0.4rem; font-size: 1.05rem; }
 article p { margin: 0 0 0.75rem; }
@@ -62,78 +69,151 @@ article a { color: inherit; text-underline-offset: 3px; }
 article .wire { margin: 0 0 0.35rem; font-weight: 700; }
 article .wire-head { margin: 1.1rem 0 0.5rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; }
 article .analyst { padding-left: 0.8rem; border-left: 3px solid var(--rule); font-style: italic; }
+.msg { margin: 0 0 1.1rem; }
+.msg .who { margin: 0 0 0.2rem; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+.msg.you .body { padding: 0.5rem 0.8rem; background: var(--you); white-space: pre-wrap; font-family: -apple-system, BlinkMacSystemFont, sans-serif; font-size: 0.95rem; }
+.msg.claude .body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; font-size: 0.95rem; }
 @media (max-width: 760px) {
   .library { grid-template-columns: minmax(0, 1fr); gap: 1.4rem; }
-  .dates { position: static; }
+  .list { position: static; max-height: none; }
 }
 </style>
 </head>
 <body>
 <div class="page">
   <header>
-    <h1>Reading Lists</h1>
-    <p class="note" id="note">Every reading list Claude writes in The Vigil's Mac app is kept here, by the date it was written.</p>
+    <h1 id="heading">Library</h1>
+    <p class="note" id="note">Everything Claude writes for you in The Vigil's Mac app is kept here.</p>
     <button type="button" id="folder" hidden>Show in Finder</button>
   </header>
+  <div class="views" id="views" hidden>
+    <button type="button" data-view="reading" aria-pressed="true">Reading lists</button>
+    <button type="button" data-view="chats" aria-pressed="false">Article chats</button>
+  </div>
   <div class="library">
-    <nav class="dates" id="dates" aria-label="Saved reading lists"></nav>
-    <article id="view"><p class="empty">Loading saved reading lists…</p></article>
+    <nav class="list" id="list" aria-label="Saved items"></nav>
+    <article id="view"><p class="empty">Loading…</p></article>
   </div>
 </div>
 <script src="render.js"></script>
 <script>
-// The saved lists live on the Mac, in the app's own folder; the app sends them
-// to this page when asked (window.vigilLibrary). In any other browser there is
-// nothing to show.
+// The saved items live on the Mac, in the app's own folders; the app sends
+// them here when asked (window.vigilLibrary). This page is also the Intel tab
+// (library.html?view=intel), which shows only the Intel Summaries.
 (function () {
   var bridge = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.vigil;
-  var dates = document.getElementById("dates");
-  var view = document.getElementById("view");
-  var items = [], chosen = null;
-
-  function show(id) {
-    var item = items.filter(function (it) { return it.id === id; })[0] || items[0];
-    if (!item) return;
-    chosen = item.id;
-    dates.querySelectorAll("button").forEach(function (b) {
-      b.setAttribute("aria-current", b.dataset.id === chosen ? "true" : "false");
-    });
-    view.innerHTML = "";
-    var h = document.createElement("h2"); h.textContent = item.title;
-    var info = document.createElement("p"); info.className = "info"; info.textContent = item.info;
-    var body = document.createElement("div"); body.innerHTML = window.VigilRender.renderMarkdown(item.text);
-    view.appendChild(h); view.appendChild(info); view.appendChild(body);
-  }
-
-  window.vigilLibrary = function (data) {
-    items = (data && data.items) || [];
-    dates.innerHTML = "";
-    if (!items.length) {
-      view.innerHTML = '<p class="empty">No reading lists yet. Press Reading List on the Headlines page; each one is saved here.</p>';
-      return;
-    }
-    items.forEach(function (it) {
-      var b = document.createElement("button");
-      b.type = "button";
-      b.dataset.id = it.id;
-      b.textContent = it.label;
-      var small = document.createElement("small"); small.textContent = it.time;
-      b.appendChild(small);
-      b.addEventListener("click", function () { show(it.id); window.scrollTo(0, 0); });
-      dates.appendChild(b);
-    });
-    show(chosen);
+  var intelOnly = /[?&]view=intel\b/.test(location.search);
+  var view = intelOnly ? "intel" : "reading";
+  var data = { items: [], summaries: [], chats: [] };
+  var chosen = {};
+  var list = document.getElementById("list");
+  var shown = document.getElementById("view");
+  var md = function (t) { return window.VigilRender ? window.VigilRender.renderMarkdown(t) : t; };
+  var NOTES = {
+    intel: "Every Intel Summary, saved when Claude finishes it, by the time it was written. Each says when its headlines were gathered.",
+    reading: "Every reading list Claude writes, saved by the date it was written.",
+    chats: "Every conversation you've had with Claude about an article, kept with the article it came from."
+  };
+  var EMPTY = {
+    intel: "No Intel Summaries yet. Press Intel Summary on the Headlines page; each one is saved here.",
+    reading: "No reading lists yet. Press Reading List on the Headlines page; each one is saved here.",
+    chats: "No article chats yet. Open an article from the headlines and press the speech-bubble button to ask Claude about it."
   };
 
+  if (intelOnly) {
+    document.title = "Intel · The Vigil";
+    document.getElementById("heading").textContent = "Intel Summaries";
+  }
+
+  function itemsFor(v) { return v === "intel" ? data.summaries : v === "chats" ? data.chats : data.items; }
+
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+
+  function showItem(item) {
+    shown.innerHTML = "";
+    if (view === "chats") {
+      var from = el("div", "from");
+      var p = el("p", null, "From the article: ");
+      var a = el("a", null, item.title);
+      if (/^https:\/\//.test(item.url)) { a.href = item.url; a.target = "_blank"; a.rel = "noopener"; }
+      var b = el("strong"); b.appendChild(a); p.appendChild(b);
+      from.appendChild(p);
+      from.appendChild(el("p", "info", item.source + " · started " + item.label + " · last " + item.time));
+      shown.appendChild(from);
+      item.messages.forEach(function (m) {
+        var box = el("div", "msg " + (m.role === "you" ? "you" : "claude"));
+        box.appendChild(el("p", "who", m.role === "you" ? "You" : "Claude"));
+        var body = el("div", "body");
+        if (m.role === "you") body.textContent = m.text; else body.innerHTML = md(m.text);
+        box.appendChild(body);
+        shown.appendChild(box);
+      });
+    } else {
+      shown.appendChild(el("h2", null, item.title));
+      shown.appendChild(el("p", "info", item.info));
+      var body = el("div"); body.innerHTML = md(item.text);
+      shown.appendChild(body);
+    }
+  }
+
+  function render() {
+    document.getElementById("note").textContent = bridge ? NOTES[view]
+      : "These are kept on your Mac by The Vigil app. Open it to see them.";
+    document.querySelectorAll("#views button").forEach(function (b) {
+      b.setAttribute("aria-pressed", b.dataset.view === view ? "true" : "false");
+    });
+    list.innerHTML = "";
+    var items = itemsFor(view);
+    if (!bridge) { shown.innerHTML = ""; return; }
+    if (!items.length) { shown.innerHTML = ""; shown.appendChild(el("p", "empty", EMPTY[view])); return; }
+    var lastDay = null;
+    items.forEach(function (it) {
+      if (view === "chats" && it.label !== lastDay) { list.appendChild(el("h2", null, it.label)); lastDay = it.label; }
+      var b = el("button");
+      b.type = "button";
+      b.dataset.id = it.id;
+      b.appendChild(document.createTextNode(view === "chats" ? it.title : it.label));
+      b.appendChild(el("small", null, view === "chats" ? it.source + " · " + it.messages.length + " messages" : it.time));
+      b.addEventListener("click", function () { select(it.id); window.scrollTo(0, 0); });
+      list.appendChild(b);
+    });
+    select(chosen[view]);
+  }
+
+  function select(id) {
+    var items = itemsFor(view);
+    var item = items.filter(function (it) { return it.id === id; })[0] || items[0];
+    if (!item) return;
+    chosen[view] = item.id;
+    list.querySelectorAll("button").forEach(function (b) {
+      b.setAttribute("aria-current", b.dataset.id === item.id ? "true" : "false");
+    });
+    showItem(item);
+  }
+
+  window.vigilLibrary = function (d) {
+    data = { items: d.items || [], summaries: d.summaries || [], chats: d.chats || [] };
+    render();
+  };
+
+  if (!intelOnly) {
+    document.getElementById("views").hidden = false;
+    document.querySelectorAll("#views button").forEach(function (b) {
+      b.addEventListener("click", function () { view = b.dataset.view; render(); });
+    });
+  }
   if (bridge) {
     var folder = document.getElementById("folder");
     folder.hidden = false;
-    folder.addEventListener("click", function () { bridge.postMessage({ kind: "library-folder", id: 0 }); });
+    folder.addEventListener("click", function () { bridge.postMessage({ kind: "library-folder", folder: view, id: 0 }); });
     bridge.postMessage({ kind: "library", id: 0 });
   } else {
-    document.getElementById("note").textContent =
-      "Saved reading lists are kept on your Mac by The Vigil app. Open its Reading Lists tab to see them.";
-    view.innerHTML = "";
+    render();
   }
 })();
 </script>

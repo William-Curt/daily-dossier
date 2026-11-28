@@ -14,6 +14,7 @@ echo "Compiling..."
 xcrun swiftc -O -swift-version 5 -o "$APP/Contents/MacOS/TheVigil" main.swift \
   -framework Cocoa -framework WebKit
 cp Info.plist "$APP/Contents/Info.plist"
+cp chat.html "$APP/Contents/Resources/chat.html"   # the Ask Claude card's page
 
 echo "Drawing the icon..."
 /usr/bin/env python3 -I - <<'EOF'

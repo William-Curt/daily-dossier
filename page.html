@@ -539,7 +539,7 @@ section { scroll-margin-top: max(12px, env(safe-area-inset-top, 0px)); }
       run.done = true; clearInterval(run.timer);
       setStatus("Done in " + clock(Date.now() - run.started) + " · " + (modelNames[msg.model] || msg.model || "") +
         (msg.effort ? ", " + msg.effort + " effort" : "") + " · from headlines gathered " + (msg.built || "") +
-        (msg.saved ? " · saved in the Reading Lists tab" : ""));
+        (msg.saved ? (run.task === "summary" ? " · saved in the Intel tab" : " · saved in the Library tab") : ""));
     } else if (msg.type === "error") {
       run.done = true; clearInterval(run.timer);
       setStatus(msg.message || "Something went wrong.", true);
@@ -643,13 +643,23 @@ section { scroll-margin-top: max(12px, env(safe-area-inset-top, 0px)); }
     listen.hidden = true;
   });
 
+  // The outlet shown beside a link, or failing that its section's name (for the
+  // big pictures, which have no outlet line); the Mac app's Seen Today list shows it.
+  function sourceNear(el) {
+    var li = el.closest("li");
+    var meta = li && li.querySelector(".meta");
+    if (meta && meta.firstChild) return meta.firstChild.textContent.trim();
+    var h = el.closest("section") && el.closest("section").querySelector("h2");
+    return h ? h.textContent.trim() : "";
+  }
+
   document.addEventListener("click", function (e) {
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.altKey || !e.target.closest) return;
     var audio = e.target.closest("a[data-audio]");
     if (audio) {
       e.preventDefault();
       // In the Mac app the floating player takes it, so it plays on across the tabs.
-      if (bridge) { bridge.postMessage({ kind: "play", audio: audio.dataset.audio, title: audio.dataset.title || "", id: 0 }); return; }
+      if (bridge) { bridge.postMessage({ kind: "play", audio: audio.dataset.audio, title: audio.dataset.title || "", source: sourceNear(audio), id: 0 }); return; }
       document.getElementById("listen-title").textContent = audio.dataset.title || "";
       listenAudio.src = audio.dataset.audio;
       listen.hidden = false;
@@ -678,7 +688,7 @@ section { scroll-margin-top: max(12px, env(safe-area-inset-top, 0px)); }
       // The Mac app plays videos in its own floating player, where your YouTube
       // sign-in applies (a player inside this page can't use it).
       e.preventDefault();
-      bridge.postMessage({ kind: "play", video: link.dataset.video, title: link.dataset.title || "", id: 0 });
+      bridge.postMessage({ kind: "play", video: link.dataset.video, title: link.dataset.title || "", source: sourceNear(link), id: 0 });
       return;
     }
     if (typeof player.showModal !== "function") return; // a very old browser: let the link open YouTube
