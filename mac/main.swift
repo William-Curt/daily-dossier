@@ -1,8 +1,8 @@
 // The Vigil for Mac: one window holding two pages, The Vigil's headlines and
 // the Monitor the Situation map, with a switch in the toolbar between them.
 //
-// Both pages are loaded at start and stay loaded, so switching is instant and
-// the map keeps its place. A Mac app can show monitor-the-situation.com
+// Each page loads the first time it is shown and then stays loaded, so
+// switching is instant and the map keeps its place. A Mac app can show monitor-the-situation.com
 // directly; a web page cannot, because that site forbids being shown inside
 // other pages (it sends "X-Frame-Options: DENY").
 //
@@ -39,6 +39,15 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
+    }
+
+    /// Pages load the first time they are shown, then stay loaded. A page that
+    /// starts loading while hidden gets no chance to draw, and the map site
+    /// stays blank if it starts that way.
+    private var loaded = false
+    func loadIfNeeded() {
+        guard !loaded else { return }
+        loaded = true
         webView.load(URLRequest(url: home))
     }
 
@@ -320,6 +329,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
     func show(_ index: Int) {
         let index = pages.indices.contains(index) ? index : 0
         for (i, page) in pages.enumerated() { page.webView.isHidden = (i != index) }
+        pages[index].loadIfNeeded()
         switcher.selectedSegment = index
         window.subtitle = names[index]
         window.makeFirstResponder(pages[index].webView)   // arrow keys and space scroll the page
