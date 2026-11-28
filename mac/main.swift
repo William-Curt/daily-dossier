@@ -27,7 +27,8 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// Addresses that open inside this page; anything else opens in the normal browser.
     let staysInside: (URL) -> Bool
 
-    init(home: URL, staysInside: @escaping (URL) -> Bool, messages: WKScriptMessageHandler? = nil) {
+    init(home: URL, staysInside: @escaping (URL) -> Bool, messages: WKScriptMessageHandler? = nil,
+         pinchToZoom: Bool = true) {
         let config = WKWebViewConfiguration()
         if let messages {
             // Lets the page's buttons send requests to the app (see Bridge).
@@ -44,6 +45,10 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
+        // Pinch on the trackpad to zoom smoothly, as in Safari; a two-finger
+        // double-tap zooms to the column under your fingers. Off for the map,
+        // which uses pinching to zoom the map itself.
+        webView.allowsMagnification = pinchToZoom
     }
 
     /// Pages load the first time they are shown, then stay loaded. A page that
@@ -668,10 +673,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
         pages = [
             Page(home: siteURL, staysInside: onSite, messages: bridge),
             // The map may send you through a sign-in page on another site, so it keeps everything.
-            Page(home: mapURL, staysInside: { _ in true }),
+            Page(home: mapURL, staysInside: { _ in true }, pinchToZoom: false),
             Page(home: libraryURL, staysInside: onSite, messages: bridge),
         ]
         bridge.refresher.webView = pages[0].webView
+        for (i, page) in pages.enumerated() {   // the text size you chose for each page last time
+            let zoom = UserDefaults.standard.double(forKey: "zoom.\(i)")
+            if zoom > 0 { page.webView.pageZoom = zoom }
+        }
 
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1320, height: 880),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -750,6 +759,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
         }
     }
 
+    /// ⌘= / ⌘− / ⌘0: a larger or smaller text size for the page you're on; the
+    /// page reflows to fit. Remembered for each page.
+    private func setZoom(_ zoom: CGFloat) {
+        let view = pages[current].webView
+        view.pageZoom = min(3, max(0.5, zoom))
+        view.setMagnification(1, centeredAt: .zero)   // undo any pinch, so the new size is what you see
+        UserDefaults.standard.set(Double(view.pageZoom), forKey: "zoom.\(current)")
+    }
+    @objc func zoomIn(_ sender: Any?) { setZoom(pages[current].webView.pageZoom * 1.1) }
+    @objc func zoomOut(_ sender: Any?) { setZoom(pages[current].webView.pageZoom / 1.1) }
+    @objc func actualSize(_ sender: Any?) { setZoom(1) }
+
     @objc func signInToYouTube(_ sender: Any?) { bridge.player.signInToYouTube() }
     @objc func closePlayer(_ sender: Any?) { bridge.player.close() }
 
@@ -819,6 +840,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
         view.addItem(withTitle: "Gather Fresh Headlines", action: #selector(gatherFresh(_:)), keyEquivalent: "R").target = self
         view.addItem(withTitle: "Reload Page", action: #selector(reload(_:)), keyEquivalent: "r").target = self
         view.addItem(withTitle: "Back to Start of Page", action: #selector(goHome(_:)), keyEquivalent: "H").target = self
+        view.addItem(.separator())
+        view.addItem(withTitle: "Zoom In", action: #selector(zoomIn(_:)), keyEquivalent: "=").target = self
+        view.addItem(withTitle: "Zoom Out", action: #selector(zoomOut(_:)), keyEquivalent: "-").target = self
+        view.addItem(withTitle: "Actual Size", action: #selector(actualSize(_:)), keyEquivalent: "0").target = self
         main.addItem(submenu: view, title: "View")
 
         let playerMenu = NSMenu(title: "Player")
