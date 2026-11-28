@@ -234,6 +234,24 @@ section h2 {
 .claude-out .analyst { padding-left: 0.8rem; border-left: 3px solid var(--rule); font-style: italic; }
 .claude-out a { font-weight: 400; }
 
+/* The audio bar along the bottom (phone and browser; the Mac app has its own player) */
+.listen {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+  background: var(--paper); border-top: 2px solid var(--ink);
+  padding-top: 0.6rem;
+  padding-bottom: max(0.6rem, env(safe-area-inset-bottom, 0px));
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.listen-inner { max-width: 1680px; margin: 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
+.listen-title { flex: 1 1 14rem; min-width: 0; margin: 0; font-weight: 700; font-size: 0.85rem; }
+.listen audio { flex: 2 1 18rem; min-width: 0; max-width: 100%; height: 36px; }
+#listen-close {
+  padding: 0.4rem 0.7rem; cursor: pointer; border: 2px solid var(--ink); background: var(--paper); color: var(--ink);
+  font: 700 0.72rem/1 var(--type); letter-spacing: 0.08em; text-transform: uppercase;
+}
+body:has(.listen:not([hidden])) .page { padding-bottom: 6rem; } /* room so the bar never covers the last lines */
+
 /* The page's own video player */
 #player {
   width: min(1000px, calc(100vw - 32px)); max-width: none;
@@ -319,6 +337,13 @@ section { scroll-margin-top: max(12px, env(safe-area-inset-top, 0px)); }
     <p>Rebuilt every 30 minutes from {{FEED_COUNT}} feeds. Red headlines are new since you last opened this page on this device (counting back at most 2 hours; on a first visit, under {{FRESH_MINUTES}} minutes old). Headlines you have opened turn grey.</p>
     {{FAILED}}
   </footer>
+</div>
+<div class="listen" id="listen" hidden>
+  <div class="listen-inner">
+    <p class="listen-title" id="listen-title"></p>
+    <audio id="listen-audio" controls preload="none"></audio>
+    <button type="button" id="listen-close">Close</button>
+  </div>
 </div>
 <dialog id="claude" aria-label="Claude">
   <div class="claude-bar">
@@ -585,9 +610,38 @@ section { scroll-margin-top: max(12px, env(safe-area-inset-top, 0px)); }
   });
   document.getElementById("player-close").addEventListener("click", closePlayer);
   player.addEventListener("click", function (e) { if (e.target === player) closePlayer(); }); // click outside the video
+  // Audio (S2's podcast) plays in a bar along the bottom, so it keeps going
+  // while you scroll and read.
+  var listen = document.getElementById("listen");
+  var listenAudio = document.getElementById("listen-audio");
+  document.getElementById("listen-close").addEventListener("click", function () {
+    listenAudio.pause();
+    listenAudio.removeAttribute("src");
+    listen.hidden = true;
+  });
+
   document.addEventListener("click", function (e) {
-    var link = e.target.closest ? e.target.closest("a[data-video]") : null;
-    if (!link || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !e.target.closest) return;
+    var audio = e.target.closest("a[data-audio]");
+    if (audio) {
+      e.preventDefault();
+      // In the Mac app the floating player takes it, so it plays on across the tabs.
+      if (bridge) { bridge.postMessage({ kind: "play", audio: audio.dataset.audio, title: audio.dataset.title || "", id: 0 }); return; }
+      document.getElementById("listen-title").textContent = audio.dataset.title || "";
+      listenAudio.src = audio.dataset.audio;
+      listen.hidden = false;
+      listenAudio.play().catch(function () {});
+      return;
+    }
+    var link = e.target.closest("a[data-video]");
+    if (!link) return;
+    if (bridge) {
+      // The Mac app plays videos in its own floating player, where your YouTube
+      // sign-in applies (a player inside this page can't use it).
+      e.preventDefault();
+      bridge.postMessage({ kind: "play", video: link.dataset.video, title: link.dataset.title || "", id: 0 });
+      return;
+    }
     if (typeof player.showModal !== "function") return; // a very old browser: let the link open YouTube
     e.preventDefault();
     document.getElementById("player-title").textContent = link.dataset.title || "";

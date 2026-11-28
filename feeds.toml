@@ -21,6 +21,7 @@
 #   skip_titles = [..]  leave out headlines containing any of these words
 #   skip_shorts = true  leave out YouTube Shorts
 #   feature = true      the section's picture comes from this feed's newest headline
+#   podcast = true      only adds "Audio" links to lines with the same title
 
 site_name = "The Vigil"
 short_name = "Vigil"  # the name under the icon on a phone's home screen
@@ -167,6 +168,9 @@ feeds = [
   { name = "S2 Underground", url = "https://www.youtube.com/feeds/videos.xml?channel_id=UCTq1zHztiV69Ur8t6jco4CQ", only_titles = ["Intel Update"], max = 2, feature = true },
   # Any other S2 video
   { name = "S2 Underground", url = "https://www.youtube.com/feeds/videos.xml?channel_id=UCTq1zHztiV69Ur8t6jco4CQ", skip_titles = ["The Wire", "Intel Update"], skip_shorts = true, max = 2 },
+  # S2's podcast: the audio of each Wire and Intel Update, shown as an "Audio" link
+  # on the line with the same title (12 episodes reach back past two Intel Updates)
+  { name = "S2 Underground", url = "https://rss.buzzsprout.com/868255.rss", podcast = true, max = 12 },
 ]
 
 [[section]]

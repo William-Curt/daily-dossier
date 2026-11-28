@@ -423,6 +423,113 @@ final class Refresher {
     }
 }
 
+// MARK: - Player
+
+/// A small floating window for videos and S2's audio. It stays above other
+/// windows, so you can keep reading the headlines or watching the map, and
+/// playback carries on across the tabs.
+///
+/// Videos open on YouTube's own page here, not inside the headlines page: a
+/// player inside another site's page can't see your YouTube sign-in (Safari's
+/// engine keeps sites' sign-ins apart), so it would always show ads. All of the
+/// app's pages share one cookie store, so signing in here once is enough.
+@MainActor
+final class Player: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate {
+    private var panel: NSPanel?
+    private var webView: WKWebView?
+
+    private func open(title: String) -> WKWebView {
+        if let webView, let panel {
+            panel.title = title
+            panel.orderFront(nil)
+            return webView
+        }
+        let config = WKWebViewConfiguration()
+        config.mediaTypesRequiringUserActionForPlayback = []
+        config.preferences.isElementFullscreenEnabled = true
+        config.applicationNameForUserAgent = "Version/18.0 Safari/605.1.15"
+        let view = WKWebView(frame: .zero, configuration: config)
+        view.navigationDelegate = self
+        view.uiDelegate = self
+        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 720, height: 460),
+                            styleMask: [.titled, .closable, .resizable, .utilityWindow],
+                            backing: .buffered, defer: false)
+        panel.title = title
+        panel.isFloatingPanel = true
+        panel.hidesOnDeactivate = false    // keeps playing in view while you use other apps
+        panel.isReleasedWhenClosed = false
+        panel.contentView = view
+        panel.delegate = self
+        panel.center()
+        panel.setFrameAutosaveName("TheVigilPlayer")   // remembers where you put it
+        panel.orderFront(nil)
+        self.panel = panel
+        self.webView = view
+        return view
+    }
+
+    func play(video id: String, title: String) {
+        guard id.range(of: "^[A-Za-z0-9_-]{11}$", options: .regularExpression) != nil,
+              let url = URL(string: "https://www.youtube.com/watch?v=\(id)") else { return }
+        open(title: title.isEmpty ? "Video" : title).load(URLRequest(url: url))
+    }
+
+    func play(audio address: String, title: String) {
+        guard let url = URL(string: address), url.scheme == "https" else { return }
+        let page = """
+        <!doctype html><html><head><meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <style>
+        :root { --paper: #fff; --ink: #15171a; --muted: #646a73; color-scheme: light; }
+        @media (prefers-color-scheme: dark) { :root { --paper: #111315; --ink: #e8e9eb; --muted: #9198a2; color-scheme: dark; } }
+        body { margin: 0; padding: 22px; background: var(--paper); color: var(--ink);
+               font: 700 15px/1.4 "Courier Prime", "Courier New", Courier, monospace; }
+        p { margin: 0 0 4px; } small { color: var(--muted); font-weight: 400; }
+        audio { width: 100%; margin-top: 16px; }
+        </style></head><body>
+        <p id="t"></p><small>S2 Underground · audio</small>
+        <audio id="a" controls autoplay></audio>
+        <script>
+        document.getElementById("t").textContent = \(jsonString(title));
+        document.getElementById("a").src = \(jsonString(url.absoluteString));
+        </script></body></html>
+        """
+        let view = open(title: title.isEmpty ? "Audio" : title)
+        view.loadHTMLString(page, baseURL: siteURL)
+        if let panel, panel.frame.height > 260 {   // an audio player needs little room
+            panel.setContentSize(NSSize(width: panel.frame.width, height: 150))
+        }
+    }
+
+    func signInToYouTube() {
+        let address = "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2F"
+        guard let url = URL(string: address) else { return }
+        let view = open(title: "Sign in to YouTube")
+        if let panel, panel.frame.height < 600 { panel.setContentSize(NSSize(width: 520, height: 680)) }
+        view.load(URLRequest(url: url))
+    }
+
+    func close() { panel?.close() }
+
+    func windowWillClose(_ notification: Notification) {
+        webView?.load(URLRequest(url: URL(string: "about:blank")!))   // stops the sound
+    }
+
+    // Links that want a new window open in the normal browser.
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if let url = action.request.url { NSWorkspace.shared.open(url) }
+        return nil
+    }
+}
+
+/// A Swift string as a JavaScript string literal (JSON encoding escapes it safely).
+func jsonString(_ text: String) -> String {
+    guard let data = try? JSONSerialization.data(withJSONObject: [text]),
+          let array = String(data: data, encoding: .utf8) else { return "\"\"" }
+    return String(array.dropFirst().dropLast())   // ["..."] -> "..."
+}
+
 // MARK: - Messages from the pages
 
 /// Receives the pages' requests: {kind: "run" | "cancel" | "refresh" | "library" | "library-folder", ...}.
@@ -431,6 +538,7 @@ final class Refresher {
 final class Bridge: NSObject, WKScriptMessageHandler {
     let claude = ClaudeRunner()
     let refresher = Refresher()
+    let player = Player()
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame,
@@ -446,6 +554,13 @@ final class Bridge: NSObject, WKScriptMessageHandler {
             claude.cancel(id: id)
         case "refresh":
             refresher.start()
+        case "play":
+            let title = body["title"] as? String ?? ""
+            if let video = body["video"] as? String {
+                player.play(video: video, title: title)
+            } else if let audio = body["audio"] as? String {
+                player.play(audio: audio, title: title)
+            }
         case "library":
             sendLibrary(to: message.webView)
         case "library-folder":
@@ -559,6 +674,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
         }
     }
 
+    @objc func signInToYouTube(_ sender: Any?) { bridge.player.signInToYouTube() }
+    @objc func closePlayer(_ sender: Any?) { bridge.player.close() }
+
     @objc func gatherFresh(_ sender: Any?) {
         show(0)
         bridge.refresher.start()
@@ -626,6 +744,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
         view.addItem(withTitle: "Reload Page", action: #selector(reload(_:)), keyEquivalent: "r").target = self
         view.addItem(withTitle: "Back to Start of Page", action: #selector(goHome(_:)), keyEquivalent: "H").target = self
         main.addItem(submenu: view, title: "View")
+
+        let playerMenu = NSMenu(title: "Player")
+        playerMenu.addItem(withTitle: "Sign in to YouTube…", action: #selector(signInToYouTube(_:)), keyEquivalent: "").target = self
+        playerMenu.addItem(withTitle: "Close Player", action: #selector(closePlayer(_:)), keyEquivalent: "").target = self
+        main.addItem(submenu: playerMenu, title: "Player")
 
         let win = NSMenu(title: "Window")
         win.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")

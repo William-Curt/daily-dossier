@@ -35,7 +35,7 @@ OUT = HERE / "site" / "index.html"
 # what is asking instead of pretending to be a web browser.
 USER_AGENT = "Mozilla/5.0 (compatible; TheVigil/1.0; personal feed reader)"
 TIMEOUT_S = 20
-MAX_BYTES = 8_000_000  # anything bigger than this is not a feed
+MAX_BYTES = 20_000_000  # anything bigger is not a feed (S2's podcast feed, every episode since 2019, is 8.5 MB)
 UTC = dt.timezone.utc
 
 
@@ -124,6 +124,16 @@ def _item_image(el) -> str | None:
     return None
 
 
+def _item_audio(el) -> str | None:
+    # A podcast episode's sound file: <enclosure url="https://...mp3" type="audio/mpeg"/>.
+    for child in el:
+        url = child.get("url") or ""
+        if _local(child.tag) == "enclosure" and (child.get("type") or "").startswith("audio/") \
+                and url.startswith("https://"):
+            return url
+    return None
+
+
 _DATE_FIELDS = ("published", "pubDate", "date", "issued", "updated")  # most to least preferred
 
 # How sites label their ads, shopping deals and paid posts. These were read off
@@ -168,14 +178,15 @@ def parse_feed(data: bytes) -> list[dict]:
         categories = []
         for child in el:
             name = _local(child.tag)
-            if name in ("title", "description", "summary", *_DATE_FIELDS) and name not in fields:
+            if name in ("title", "description", "summary", "encoded", *_DATE_FIELDS) and name not in fields:
                 fields[name] = "".join(child.itertext())
             elif name == "category":  # RSS: <category>Deals</category>; Atom: <category term="Deals"/>
                 value = (child.get("term") or child.text or "").strip()
                 if value:
                     categories.append(value)
         title = clean_text(fields.get("title", ""))
-        link = _item_link(el)
+        # A podcast episode may have no web page, only its sound file.
+        link = _item_link(el) or _item_audio(el)
         if not title or not link or not link.startswith(("https://", "http://")):
             continue
         when = None
@@ -184,8 +195,19 @@ def parse_feed(data: bytes) -> list[dict]:
             if when:
                 break
         items.append({"title": title, "link": link, "when": when, "image": _item_image(el),
-                      "categories": categories, "summary": _short(fields.get("description") or fields.get("summary"))})
+                      "audio": _item_audio(el), "categories": categories,
+                      "summary": _short(fields.get("description") or fields.get("summary")),
+                      "body": fields.get("encoded") or fields.get("description") or ""})
     return items
+
+
+def plain_text(markup: str, limit: int = 6000) -> str:
+    """HTML to plain text that keeps its line breaks (S2's Wire is laid out by line)."""
+    text = re.sub(r"<br\s*/?>|</p>|</li>|</h\d>", "\n", markup or "", flags=re.IGNORECASE)
+    text = html.unescape(_TAG_RE.sub("", text)).replace("\xa0", " ")
+    lines = [_SPACE_RE.sub(" ", line).strip() for line in text.splitlines()]
+    text = "\n".join(line for line in lines if line)
+    return text if len(text) <= limit else text[:limit].rsplit("\n", 1)[0] + "\n…"
 
 
 def _short(text: str | None, limit: int = 300) -> str:
@@ -245,6 +267,13 @@ def load_feed(feed: dict, skip_words=(), data=None) -> dict:
         it["video"] = (feed.get("video", False) or it["video_id"] is not None
                        or "youtube.com/watch" in it["link"])
         it["feature"] = feed.get("feature", False)
+        # A podcast feed only lends its episodes' sound files to lines with the
+        # same title (S2's Wire); it never adds lines of its own.
+        it["podcast"] = feed.get("podcast", False)
+        if it["podcast"]:
+            # S2's episode notes are the whole written brief; Claude's summary reads them.
+            it["notes"] = plain_text(it["body"])
+        del it["body"]
         if feed.get("source_from_title"):
             # Google News titles end with the outlet: "Headline - Outlet Name"
             head, sep, tail = it["title"].rpartition(" - ")
@@ -312,10 +341,11 @@ def _words(it: dict) -> str:
 def _keys(it: dict) -> tuple[str, str]:
     """What makes two headlines 'the same story': the same words, or the same address.
 
-    A video keeps its own key, so S2's written Wire and the video of it
-    (which share a title) are not thrown away as duplicates; pick_section
-    puts them on one line instead."""
-    return (_words(it) + ("#video" if it["video"] else ""), it["link"])
+    A video and a podcast episode keep keys of their own, so S2's written Wire,
+    its video and its audio (which share a title) are not thrown away as
+    duplicates; pick_section puts them on one line instead."""
+    kind = "#video" if it["video"] else "#audio" if it.get("podcast") else ""
+    return (_words(it) + kind, it["link"])
 
 
 def _newest_first(it: dict):
@@ -359,18 +389,33 @@ def pick_section(section: dict, results: list[dict], now: dt.datetime, seen: set
         here.update(keys)
         candidates.append(it)
 
-    # A video titled exactly like a written piece in this section (S2's Wire and
-    # its video) becomes a "Video" link on the written piece's line.
-    written = {_words(it): it for it in candidates if not it["video"]}
+    # Pieces with exactly the same title share one line (S2's Wire comes as an
+    # article, a YouTube video and a podcast episode): the written piece leads,
+    # or the video if there is no written one, with "Video" and "Audio" beside it.
+    def rank(it):
+        return 2 if it.get("podcast") else 1 if it["video"] else 0
+    groups: dict[str, list] = {}
+    for it in candidates:
+        groups.setdefault(_words(it), []).append(it)
     merged = []
     for it in candidates:
-        twin = written.get(_words(it)) if it["video"] else None
-        if twin is not None and "video_link" not in twin:
-            twin["video_link"] = it["link"]
-            twin["video_link_id"] = it.get("video_id")
-            twin["image"] = twin.get("image") or it.get("image")
+        group = groups[_words(it)]
+        lead = min(group, key=rank)
+        if it is not lead:
             continue
-        merged.append(it)
+        for other in group:
+            if other is lead:
+                continue
+            if other["video"] and not lead["video"] and "video_link" not in lead:
+                lead["video_link"] = other["link"]
+                lead["video_link_id"] = other.get("video_id")
+                lead["image"] = lead.get("image") or other.get("image")
+            if other.get("podcast") and other.get("audio") and "audio_link" not in lead:
+                lead["audio_link"] = other["audio"]
+                lead["notes"] = other.get("notes", "")
+        if lead.get("podcast"):
+            continue  # an episode with no matching line is not shown on its own
+        merged.append(lead)
 
     chosen = merged[:limit]
     for it in chosen:
@@ -416,6 +461,11 @@ def render_item(it: dict, now: dt.datetime, fresh: dt.timedelta) -> str:
     if it.get("video_link"):
         also = (f' <a class="tag" href="{esc(it["video_link"])}" target="_blank" rel="noopener"'
                 f'{_play(it.get("video_link_id"), it["title"])}>Video</a>')
+    if it.get("audio_link"):
+        # Plays in the page's audio bar (or the Mac app's player); the link itself
+        # is the sound file, so a Cmd-click opens it in the browser.
+        also += (f' <a class="tag" href="{esc(it["audio_link"])}" target="_blank" rel="noopener"'
+                 f' data-audio="{esc(it["audio_link"])}" data-title="{esc(it["title"])}">Audio</a>')
     cls = ' class="fresh"' if is_fresh else ""
     return (f'<li{cls}>{tag}'
             f'<a href="{esc(it["link"])}" target="_blank" rel="noopener"{_play(it.get("video_id"), it["title"])}>'
@@ -680,7 +730,10 @@ def digest_text(lead: list[dict], sections: list, indicators: list[dict], now: d
         text = f"- {it['title']} ({it['source']}, {when}) {it['link']}"
         if it.get("video"):
             text += " [video]"
-        if it.get("summary") and it["summary"] != it["title"]:
+        if it.get("notes") and it["when"] and now - it["when"] <= dt.timedelta(days=4):
+            # The full text of a recent S2 brief, indented so it reads as part of this item.
+            text += "\n  Full text of this brief:\n" + "\n".join("    " + line for line in it["notes"].splitlines())
+        elif it.get("summary") and it["summary"] != it["title"]:
             text += f"\n  {it['summary']}"
         return text
 
