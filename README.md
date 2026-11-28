@@ -90,9 +90,9 @@ Applications folder (the one in your home folder). Drag it to the Dock.
   between several; ⇧-click queues one without leaving the article you're on.
   The list is saved per day in `~/Library/Application Support/The Vigil/Read/`:
   **Today's Reading** (toolbar, ⌘E) shows today's and the past week's.
-  Previously:
-  headlines (⌘-click opens one in your normal browser instead; the pane's ↗ does
-  the same for the article you're reading). Videos and S2's audio play in a
+  ⌘-click opens a headline in your normal browser instead; the pane's ↗ does the
+  same for the article you're reading.
+- Videos and S2's audio play in a
   player docked in the window's bottom-right corner, which stays put while you
   switch pages. Videos open on YouTube's own page there, so after
   **Player → Sign in to YouTube…** your account applies (no ads with YouTube Premium).
