@@ -496,6 +496,7 @@ final class Player: NSObject, WKNavigationDelegate, WKUIDelegate {
         titleLabel.font = .systemFont(ofSize: 11, weight: .semibold)
         titleLabel.lineBreakMode = .byTruncatingTail
         titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        titleLabel.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)   // takes the spare room
         sizeButton = symbolButton("arrow.up.left.and.arrow.down.right", "Larger", #selector(toggleSize))
         browserButton = symbolButton("arrow.up.forward.app", "Continue in your browser", #selector(openInBrowser))
         let closeButton = symbolButton("xmark", "Close the player", #selector(closeTapped))
@@ -525,6 +526,7 @@ final class Player: NSObject, WKNavigationDelegate, WKUIDelegate {
                               target: self, action: action)
         button.isBordered = false
         button.toolTip = help
+        button.setContentHuggingPriority(.required, for: .horizontal)   // never stretch: stay at the right edge
         return button
     }
 
@@ -634,30 +636,161 @@ final class Player: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 }
 
-/// The reading pane: articles and today's readings open here, on the right of
-/// the window above the pages, so you can read without leaving The Vigil and
-/// the headlines stay in view on the left. Links inside it stay inside it.
+// MARK: - The reading pane and the day's reading log
+
+/// One article in the reading log: what you opened, from where, and when.
+struct ReadEntry: Codable {
+    var url: String
+    var title: String
+    var source: String
+    var opened: Date
+}
+
+/// The articles you open, one file per day in
+/// ~/Library/Application Support/The Vigil/Read/ (2026-11-27.json, ...), so the
+/// day's reading is still there when you come back, even after quitting.
+enum ReadingLog {
+    static var folder: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("The Vigil", isDirectory: true)
+            .appendingPathComponent("Read", isDirectory: true)
+    }
+
+    static func dayName(_ date: Date) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        return f.string(from: date)
+    }
+
+    static func load(day: String) -> [ReadEntry] {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        guard let data = try? Data(contentsOf: folder.appendingPathComponent(day + ".json")) else { return [] }
+        return (try? decoder.decode([ReadEntry].self, from: data)) ?? []
+    }
+
+    static func save(_ entries: [ReadEntry], day: String) {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        if let data = try? encoder.encode(entries) {
+            try? data.write(to: folder.appendingPathComponent(day + ".json"), options: .atomic)
+        }
+    }
+
+    /// Days that have a log, newest first.
+    static func recentDays(_ limit: Int) -> [String] {
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        return files.filter { $0.pathExtension == "json" }
+            .map { $0.deletingPathExtension().lastPathComponent }
+            .sorted(by: >)
+            .prefix(limit)
+            .map { $0 }
+    }
+}
+
+extension WKWebView {
+    /// The zoom you see: the ⌘+/⌘− text size times any pinch.
+    var effectiveZoom: CGFloat { pageZoom * magnification }
+}
+
+/// A view whose y axis runs downward, so a list inside a scroll view starts at the top.
+final class FlippedView: NSView {
+    override var isFlipped: Bool { true }
+}
+
+/// One row of the reading log: the headline, then the outlet and time.
+@MainActor
+final class EntryRow: NSView {
+    let key: String
+    private let action: (String) -> Void
+
+    init(entry: ReadEntry, selected: Bool, action: @escaping (String) -> Void) {
+        key = entry.url
+        self.action = action
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.cornerRadius = 6
+        layer?.backgroundColor = selected ? NSColor.selectedContentBackgroundColor.withAlphaComponent(0.35).cgColor : nil
+        let title = NSTextField(wrappingLabelWithString: entry.title)
+        title.font = .systemFont(ofSize: 12, weight: .semibold)
+        title.maximumNumberOfLines = 3
+        let time = DateFormatter()
+        time.timeStyle = .short
+        let detail = NSTextField(labelWithString: "\(entry.source) · \(time.string(from: entry.opened))")
+        detail.font = .systemFont(ofSize: 10.5)
+        detail.textColor = .secondaryLabelColor
+        detail.lineBreakMode = .byTruncatingTail
+        let stack = NSStackView(views: [title, detail])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 2
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: topAnchor, constant: 6),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -6),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+        ])
+        toolTip = entry.title
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override func mouseUp(with event: NSEvent) { action(key) }
+}
+
+/// The reading pane, on the right of the window above the pages: the articles
+/// you open from the headlines, listed down its left edge (today's first, then
+/// earlier days), and the one you chose beside them. Up to ten stay loaded, so
+/// switching is instant and each keeps its place. A new article takes the zoom
+/// you had on the page you clicked it from.
 @MainActor
 final class SidePanel: NSObject, WKNavigationDelegate, WKUIDelegate {
     let dock = NSView()
-    private let webView: WKWebView
     private let titleLabel = NSTextField(labelWithString: "")
     private var backButton: NSButton!
-    private var fixedTitle: String?
+    private let listScroll = NSScrollView()
+    private let listStack = NSStackView()
+    private var listWidth: NSLayoutConstraint!
+    private let content = NSView()
+    private let placeholder = NSTextField(wrappingLabelWithString: "Click a headline to read it here. ⇧-click adds it to this list without leaving the article you're reading.")
+
+    private var pages: [String: WKWebView] = [:]   // loaded articles, by address
+    private var used: [String] = []                // least recently viewed first
+    private var current: String?
+    private var fixedTitles: [String: String] = [:]
+    private var lastZoom: CGFloat = 1
     private(set) var showingReadings = false
+    static let maxLoaded = 10
+
+    private var todayName = ReadingLog.dayName(Date())
+    private var today: [ReadEntry] = []
+
     nonisolated static let readingsURL = URL(string: "https://bible.usccb.org/daily-bible-reading")!
 
     override init() {
-        let config = WKWebViewConfiguration()
-        config.applicationNameForUserAgent = "Version/18.0 Safari/605.1.15"
-        config.mediaTypesRequiringUserActionForPlayback = .all   // articles don't start playing by themselves
-        webView = WKWebView(frame: .zero, configuration: config)
         super.init()
-        webView.navigationDelegate = self
-        webView.uiDelegate = self
-        webView.allowsMagnification = true                  // pinch to zoom
-        webView.allowsBackForwardNavigationGestures = true  // two-finger swipe to go back
+        today = ReadingLog.load(day: todayName)
+        build()
+        rebuildList()
+    }
 
+    // MARK: building the pane
+
+    private func button(_ symbol: String, _ help: String, _ action: Selector) -> NSButton {
+        let b = NSButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: help)!,
+                         target: self, action: action)
+        b.isBordered = false
+        b.toolTip = help
+        b.setContentHuggingPriority(.required, for: .horizontal)   // never stretch: stay at the edge
+        return b
+    }
+
+    private func build() {
         dock.wantsLayer = true
         dock.layer?.cornerRadius = 10
         dock.layer?.masksToBounds = true
@@ -669,94 +802,283 @@ final class SidePanel: NSObject, WKNavigationDelegate, WKUIDelegate {
         titleLabel.font = .systemFont(ofSize: 11, weight: .semibold)
         titleLabel.lineBreakMode = .byTruncatingTail
         titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        titleLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        titleLabel.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)   // takes the spare room
+        let listButton = button("sidebar.left", "Show or hide the list", #selector(toggleList))
         backButton = button("chevron.left", "Back", #selector(goBack))
         let browser = button("arrow.up.forward.app", "Open in your browser", #selector(openInBrowser))
         let close = button("xmark", "Close", #selector(closeTapped))
-        let bar = NSStackView(views: [backButton, titleLabel, browser, close])
+        let bar = NSStackView(views: [listButton, backButton, titleLabel, browser, close])
         bar.orientation = .horizontal
         bar.spacing = 8
         bar.edgeInsets = NSEdgeInsets(top: 0, left: 8, bottom: 0, right: 6)
-        for view in [bar, webView] as [NSView] {
+
+        // The list: a vertical stack in a scroll view, starting at the top.
+        listStack.orientation = .vertical
+        listStack.alignment = .leading
+        listStack.spacing = 2
+        listStack.edgeInsets = NSEdgeInsets(top: 8, left: 6, bottom: 8, right: 6)
+        listStack.translatesAutoresizingMaskIntoConstraints = false
+        let document = FlippedView()
+        document.translatesAutoresizingMaskIntoConstraints = false
+        document.addSubview(listStack)
+        listScroll.documentView = document
+        listScroll.hasVerticalScroller = true
+        listScroll.drawsBackground = true
+        listScroll.backgroundColor = .controlBackgroundColor
+        NSLayoutConstraint.activate([
+            listStack.topAnchor.constraint(equalTo: document.topAnchor),
+            listStack.leadingAnchor.constraint(equalTo: document.leadingAnchor),
+            listStack.trailingAnchor.constraint(equalTo: document.trailingAnchor),
+            listStack.bottomAnchor.constraint(equalTo: document.bottomAnchor),
+            document.widthAnchor.constraint(equalTo: listScroll.contentView.widthAnchor),
+        ])
+
+        placeholder.font = .systemFont(ofSize: 12)
+        placeholder.textColor = .secondaryLabelColor
+        placeholder.alignment = .center
+
+        for view in [bar, listScroll, content, placeholder] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             dock.addSubview(view)
         }
+        listWidth = listScroll.widthAnchor.constraint(equalToConstant: 240)
         NSLayoutConstraint.activate([
             bar.topAnchor.constraint(equalTo: dock.topAnchor),
             bar.leadingAnchor.constraint(equalTo: dock.leadingAnchor),
             bar.trailingAnchor.constraint(equalTo: dock.trailingAnchor),
             bar.heightAnchor.constraint(equalToConstant: Player.header),
-            webView.topAnchor.constraint(equalTo: bar.bottomAnchor),
-            webView.leadingAnchor.constraint(equalTo: dock.leadingAnchor),
-            webView.trailingAnchor.constraint(equalTo: dock.trailingAnchor),
-            webView.bottomAnchor.constraint(equalTo: dock.bottomAnchor),
+            listScroll.topAnchor.constraint(equalTo: bar.bottomAnchor),
+            listScroll.leadingAnchor.constraint(equalTo: dock.leadingAnchor),
+            listScroll.bottomAnchor.constraint(equalTo: dock.bottomAnchor),
+            listWidth,
+            content.topAnchor.constraint(equalTo: bar.bottomAnchor),
+            content.leadingAnchor.constraint(equalTo: listScroll.trailingAnchor),
+            content.trailingAnchor.constraint(equalTo: dock.trailingAnchor),
+            content.bottomAnchor.constraint(equalTo: dock.bottomAnchor),
+            placeholder.centerYAnchor.constraint(equalTo: content.centerYAnchor),
+            placeholder.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 40),
+            placeholder.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -40),
         ])
     }
 
-    private func button(_ symbol: String, _ help: String, _ action: Selector) -> NSButton {
-        let b = NSButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: help)!,
-                         target: self, action: action)
-        b.isBordered = false
-        b.toolTip = help
-        return b
-    }
-
-    /// About half the window wide (480 to 920 points), full height.
+    /// About half the window wide (520 to 1,200 points), full height.
     func attach(to container: NSView) {
         dock.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(dock)
-        let share = dock.widthAnchor.constraint(equalTo: container.widthAnchor, multiplier: 0.46)
+        let share = dock.widthAnchor.constraint(equalTo: container.widthAnchor, multiplier: 0.55)
         share.priority = .defaultHigh
         NSLayoutConstraint.activate([
             dock.topAnchor.constraint(equalTo: container.topAnchor, constant: 12),
             dock.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -12),
             dock.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -16),
             share,
-            dock.widthAnchor.constraint(greaterThanOrEqualToConstant: 480),
-            dock.widthAnchor.constraint(lessThanOrEqualToConstant: 920),
+            dock.widthAnchor.constraint(greaterThanOrEqualToConstant: 520),
+            dock.widthAnchor.constraint(lessThanOrEqualToConstant: 1200),
         ])
     }
 
-    /// Opens an article (or any https page) in the pane.
-    func show(_ url: URL, title: String? = nil) {
-        guard url.scheme == "https" || url.scheme == "http" else { return }
-        fixedTitle = title
-        showingReadings = url.host == SidePanel.readingsURL.host
-        titleLabel.stringValue = title ?? url.host ?? ""
-        backButton.isEnabled = false
-        dock.isHidden = false
-        webView.load(URLRequest(url: url))
+    // MARK: the list
+
+    private func header(_ text: String) -> NSTextField {
+        let label = NSTextField(labelWithString: text.uppercased())
+        label.font = .systemFont(ofSize: 10, weight: .bold)
+        label.textColor = .secondaryLabelColor
+        return label
     }
 
+    private func friendlyDay(_ name: String) -> String {
+        let parse = DateFormatter()
+        parse.locale = Locale(identifier: "en_US_POSIX")
+        parse.dateFormat = "yyyy-MM-dd"
+        guard let date = parse.date(from: name) else { return name }
+        if Calendar.current.isDateInYesterday(date) { return "Yesterday" }
+        let f = DateFormatter()
+        f.dateFormat = "EEEE, MMMM d"
+        return f.string(from: date)
+    }
+
+    private func rebuildList() {
+        listStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        var groups: [(String, [ReadEntry])] = [("Today", today)]
+        for day in ReadingLog.recentDays(8) where day != todayName {
+            groups.append((friendlyDay(day), ReadingLog.load(day: day)))
+        }
+        var any = false
+        for (name, entries) in groups where !entries.isEmpty {
+            any = true
+            let h = header(name)
+            listStack.addArrangedSubview(h)
+            listStack.setCustomSpacing(6, after: h)
+            for entry in entries.reversed() {   // newest first
+                let row = EntryRow(entry: entry, selected: entry.url == current) { [weak self] key in
+                    self?.reopen(key)
+                }
+                listStack.addArrangedSubview(row)
+                row.widthAnchor.constraint(equalTo: listStack.widthAnchor, constant: -12).isActive = true
+            }
+            if let last = listStack.arrangedSubviews.last { listStack.setCustomSpacing(14, after: last) }
+        }
+        if !any {
+            let empty = NSTextField(wrappingLabelWithString: "Articles you open today are listed here.")
+            empty.font = .systemFont(ofSize: 11)
+            empty.textColor = .secondaryLabelColor
+            listStack.addArrangedSubview(empty)
+        }
+    }
+
+    @objc func toggleList() {
+        listScroll.isHidden.toggle()
+        listWidth.constant = listScroll.isHidden ? 0 : 240
+    }
+
+    // MARK: opening and switching
+
+    /// A new day starts a new log.
+    private func rollOverIfNewDay() {
+        let name = ReadingLog.dayName(Date())
+        if name != todayName {
+            todayName = name
+            today = ReadingLog.load(day: name)
+        }
+    }
+
+    private func log(_ key: String, title: String?, source: String?, host: String) {
+        rollOverIfNewDay()
+        if let i = today.firstIndex(where: { $0.url == key }) {
+            if let title, !title.isEmpty { today[i].title = title }
+        } else {
+            today.append(ReadEntry(url: key, title: (title?.isEmpty == false ? title! : host),
+                                   source: (source?.isEmpty == false ? source! : host), opened: Date()))
+        }
+        ReadingLog.save(today, day: todayName)
+    }
+
+    /// The loaded page for an address, loading it if needed.
+    private func page(for key: String, zoom: CGFloat) -> WKWebView {
+        if let view = pages[key] {
+            used.removeAll { $0 == key }
+            used.append(key)
+            return view
+        }
+        let config = WKWebViewConfiguration()
+        config.applicationNameForUserAgent = "Version/18.0 Safari/605.1.15"
+        config.mediaTypesRequiringUserActionForPlayback = .all   // articles don't start playing by themselves
+        let view = WKWebView(frame: .zero, configuration: config)
+        view.navigationDelegate = self
+        view.uiDelegate = self
+        view.allowsMagnification = true                  // pinch to zoom
+        view.allowsBackForwardNavigationGestures = true  // two-finger swipe to go back
+        view.pageZoom = min(3, max(0.5, zoom))
+        view.isHidden = true
+        view.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(view)
+        NSLayoutConstraint.activate([
+            view.topAnchor.constraint(equalTo: content.topAnchor),
+            view.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            view.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            view.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+        ])
+        if let url = URL(string: key) { view.load(URLRequest(url: url)) }
+        pages[key] = view
+        used.append(key)
+        // Keep at most ten loaded: unload the one viewed longest ago (it reloads if you return).
+        while pages.count > Self.maxLoaded, let oldest = used.first(where: { $0 != current && $0 != key }) {
+            pages[oldest]?.removeFromSuperview()
+            pages[oldest] = nil
+            used.removeAll { $0 == oldest }
+        }
+        return view
+    }
+
+    private func select(_ key: String) {
+        current = key
+        for (k, view) in pages { view.isHidden = (k != key) }
+        placeholder.isHidden = true
+        showingReadings = URL(string: key)?.host == SidePanel.readingsURL.host
+        let view = pages[key]
+        titleLabel.stringValue = fixedTitles[key]
+            ?? today.first(where: { $0.url == key })?.title
+            ?? view?.title ?? key
+        backButton.isEnabled = view?.canGoBack ?? false
+        rebuildList()
+    }
+
+    /// Opens an article from the headlines (title and outlet as shown there, if known).
+    func open(_ url: URL, title: String? = nil, source: String? = nil, zoom: CGFloat? = nil, background: Bool = false) {
+        guard url.scheme == "https" || url.scheme == "http" else { return }
+        let key = url.absoluteString
+        if let zoom { lastZoom = zoom }
+        log(key, title: title, source: source, host: url.host ?? key)
+        let view = page(for: key, zoom: lastZoom)
+        if !background { view.pageZoom = min(3, max(0.5, lastZoom)) }
+        dock.isHidden = false
+        if !background || current == nil { select(key) } else { rebuildList() }
+    }
+
+    /// Opens a page without adding it to the log (today's readings).
     func showReadings(_ url: URL = SidePanel.readingsURL) {
         guard url.host == SidePanel.readingsURL.host else { return }
-        show(url, title: "Daily readings · USCCB")
+        let key = url.absoluteString
+        fixedTitles[key] = "Daily readings · USCCB"
+        _ = page(for: key, zoom: lastZoom)
+        dock.isHidden = false
+        select(key)
+    }
+
+    /// From the list: switch to an article, reloading it if it was unloaded.
+    private func reopen(_ key: String) {
+        _ = page(for: key, zoom: lastZoom)
+        select(key)
+    }
+
+    /// Today's Reading: the pane with its list, even with no article chosen.
+    func showList() {
+        rollOverIfNewDay()
+        if listScroll.isHidden { toggleList() }
+        rebuildList()
+        placeholder.isHidden = current != nil
+        dock.isHidden = false
     }
 
     var isOpen: Bool { !dock.isHidden }
 
-    @objc func goBack() { webView.goBack() }
+    @objc func goBack() {
+        if let key = current { pages[key]?.goBack() }
+    }
 
     @objc func openInBrowser() {
-        if let url = webView.url { NSWorkspace.shared.open(url) }
+        if let key = current, let url = pages[key]?.url ?? URL(string: key) { NSWorkspace.shared.open(url) }
     }
 
     @objc func closeTapped() { close() }
 
+    /// Hides the pane and pauses anything playing; the articles stay loaded for your return.
     func close() {
         dock.isHidden = true
         showingReadings = false
-        webView.load(URLRequest(url: URL(string: "about:blank")!))   // stops anything playing in the article
-    }
-
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        backButton.isEnabled = webView.canGoBack
-        if fixedTitle == nil, let title = webView.title, !title.isEmpty {
-            titleLabel.stringValue = title
+        for view in pages.values {
+            view.evaluateJavaScript("document.querySelectorAll('video,audio').forEach(function(m){m.pause()})")
         }
     }
 
-    // A link that wants a new window opens in this pane too; ⌘-click goes to the browser.
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard let key = pages.first(where: { $0.value === webView })?.key else { return }
+        // An article opened without a headline (from a link elsewhere) takes the page's own title.
+        if let i = today.firstIndex(where: { $0.url == key }), let title = webView.title, !title.isEmpty,
+           today[i].title == URL(string: key)?.host {
+            today[i].title = title
+            ReadingLog.save(today, day: todayName)
+            rebuildList()
+        }
+        if key == current {
+            backButton.isEnabled = webView.canGoBack
+            if fixedTitles[key] == nil, today.first(where: { $0.url == key }) == nil, let title = webView.title {
+                titleLabel.stringValue = title
+            }
+        }
+    }
+
+    // A link that wants a new window opens in the same place; ⌘-click goes to the browser.
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         guard let url = action.request.url else { return nil }
@@ -801,6 +1123,10 @@ final class Bridge: NSObject, WKScriptMessageHandler {
             claude.cancel(id: id)
         case "refresh":
             refresher.start()
+        case "open":
+            guard let url = (body["url"] as? String).flatMap(URL.init(string:)) else { return }
+            side.open(url, title: body["title"] as? String, source: body["source"] as? String,
+                      zoom: message.webView?.effectiveZoom, background: body["background"] as? Bool ?? false)
         case "readings":
             side.showReadings((body["url"] as? String).flatMap(URL.init(string:)) ?? SidePanel.readingsURL)
         case "play":
@@ -836,6 +1162,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
     let switcher = NSSegmentedControl()
     let switchID = NSToolbarItem.Identifier("switch")
     let refreshID = NSToolbarItem.Identifier("refresh")
+    let todayID = NSToolbarItem.Identifier("today")
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let onSite: (URL) -> Bool = { $0.host == siteURL.host && $0.path.hasPrefix(siteURL.path) }
@@ -875,7 +1202,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
         bridge.player.attach(to: holder)   // ...and the player above it, so audio stays in view while you read
         // Headlines and reading-list links open in the reading pane, beside the page.
         for page in [pages[0], pages[2]] {
-            page.openElsewhere = { [weak self] url in self?.bridge.side.show(url) }
+            page.openElsewhere = { [weak self, weak page] url in
+                self?.bridge.side.open(url, zoom: page?.webView.effectiveZoom)
+            }
         }
 
         switcher.segmentCount = names.count
@@ -945,6 +1274,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
     @objc func zoomOut(_ sender: Any?) { setZoom(pages[current].webView.pageZoom / 1.1) }
     @objc func actualSize(_ sender: Any?) { setZoom(1) }
 
+    @objc func showToday(_ sender: Any?) {
+        if bridge.side.isOpen && !bridge.side.showingReadings { bridge.side.close() } else { bridge.side.showList() }
+    }
+
     @objc func toggleReadings(_ sender: Any?) {
         if bridge.side.isOpen && bridge.side.showingReadings { bridge.side.close() } else { bridge.side.showReadings() }
     }
@@ -960,7 +1293,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
     // MARK: toolbar: the switch in the middle, Refresh on the right
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.flexibleSpace, switchID, .flexibleSpace, refreshID]
+        [.flexibleSpace, switchID, .flexibleSpace, todayID, refreshID]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -973,6 +1306,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
         if id == switchID {
             item.view = switcher
             item.label = "Page"
+        } else if id == todayID {
+            let image = NSImage(systemSymbolName: "newspaper", accessibilityDescription: nil)!
+            let button = NSButton(title: "Today's Reading", image: image, target: self, action: #selector(showToday(_:)))
+            button.imagePosition = .imageLeading
+            button.bezelStyle = .texturedRounded
+            item.view = button
+            item.label = "Today's Reading"
+            item.toolTip = "The articles you've opened today, and earlier this week (⌘E)"
         } else if id == refreshID {
             let image = NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: nil)!
             let button = NSButton(title: "Refresh", image: image, target: self, action: #selector(refresh(_:)))
@@ -1012,6 +1353,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
         view.addItem(withTitle: "Situation Map", action: #selector(showMap(_:)), keyEquivalent: "2").target = self
         view.addItem(withTitle: "Reading Lists", action: #selector(showLibrary(_:)), keyEquivalent: "3").target = self
         view.addItem(withTitle: "Daily Readings", action: #selector(toggleReadings(_:)), keyEquivalent: "d").target = self
+        view.addItem(withTitle: "Today's Reading", action: #selector(showToday(_:)), keyEquivalent: "e").target = self
         let cycleItem = view.addItem(withTitle: "Next Page", action: #selector(cycle(_:)), keyEquivalent: "\t")
         cycleItem.keyEquivalentModifierMask = [.control]   // ⌃Tab moves to the next page
         cycleItem.target = self

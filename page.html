@@ -644,7 +644,7 @@ section { scroll-margin-top: max(12px, env(safe-area-inset-top, 0px)); }
   });
 
   document.addEventListener("click", function (e) {
-    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !e.target.closest) return;
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.altKey || !e.target.closest) return;
     var audio = e.target.closest("a[data-audio]");
     if (audio) {
       e.preventDefault();
@@ -654,6 +654,22 @@ section { scroll-margin-top: max(12px, env(safe-area-inset-top, 0px)); }
       listenAudio.src = audio.dataset.audio;
       listen.hidden = false;
       listenAudio.play().catch(function () {});
+      return;
+    }
+    // In the Mac app a headline opens in the reading pane beside the page; the
+    // app is told the headline and outlet so its reading log reads like this page.
+    // (⌘-click still opens the browser; ⇧-click queues it without switching.)
+    var headline = e.target.closest("li > a[target=_blank]:not([data-video]), a.lead:not([data-video])");
+    if (headline && bridge && !headline.dataset.video) {
+      e.preventDefault();
+      var meta = headline.parentElement.querySelector(".meta");
+      var source = meta ? meta.firstChild && meta.firstChild.textContent : "";
+      if (!source && headline.classList.contains("lead")) {
+        var leadMeta = document.querySelector(".lead-meta");
+        source = leadMeta ? leadMeta.firstChild.textContent : "";
+      }
+      bridge.postMessage({ kind: "open", url: headline.href, title: headline.textContent.trim(),
+                           source: (source || "").trim(), background: e.shiftKey, id: 0 });
       return;
     }
     var link = e.target.closest("a[data-video]");

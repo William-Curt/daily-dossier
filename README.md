@@ -85,6 +85,12 @@ Applications folder (the one in your home folder). Drag it to the Dock.
   with ⌘1 / ⌘2 / ⌘3, or ⌃Tab. Each stays loaded once opened, so the map keeps
   its place. ⌘R reloads the page you're on; ⇧⌘R gathers fresh headlines.
 - Headlines open in a reading pane on the right of the window, beside the
+  headlines and at the zoom you were using. Each one you open joins the list
+  down the pane's left edge and stays loaded (up to ten), so you can flip
+  between several; ⇧-click queues one without leaving the article you're on.
+  The list is saved per day in `~/Library/Application Support/The Vigil/Read/`:
+  **Today's Reading** (toolbar, ⌘E) shows today's and the past week's.
+  Previously:
   headlines (⌘-click opens one in your normal browser instead; the pane's ↗ does
   the same for the article you're reading). Videos and S2's audio play in a
   player docked in the window's bottom-right corner, which stays put while you
