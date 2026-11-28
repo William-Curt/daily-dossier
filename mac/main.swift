@@ -691,11 +691,6 @@ enum ReadingLog {
     }
 }
 
-extension WKWebView {
-    /// The zoom you see: the ⌘+/⌘− text size times any pinch.
-    var effectiveZoom: CGFloat { pageZoom * magnification }
-}
-
 /// A view whose y axis runs downward, so a list inside a scroll view starts at the top.
 final class FlippedView: NSView {
     override var isFlipped: Bool { true }
@@ -740,14 +735,17 @@ final class EntryRow: NSView {
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
+    // The whole row takes the click (otherwise its text labels would swallow it).
+    override func hitTest(_ point: NSPoint) -> NSView? { frame.contains(point) ? self : nil }
+    override func mouseDown(with event: NSEvent) {}
     override func mouseUp(with event: NSEvent) { action(key) }
 }
 
 /// The reading pane, on the right of the window above the pages: the articles
 /// you open from the headlines, listed down its left edge (today's first, then
 /// earlier days), and the one you chose beside them. Up to ten stay loaded, so
-/// switching is instant and each keeps its place. A new article takes the zoom
-/// you had on the page you clicked it from.
+/// switching is instant and each keeps its place. Articles open at their normal
+/// size; the headlines underneath keep whatever zoom you set, so you don't lose your place.
 @MainActor
 final class SidePanel: NSObject, WKNavigationDelegate, WKUIDelegate {
     let dock = NSView()
@@ -763,7 +761,6 @@ final class SidePanel: NSObject, WKNavigationDelegate, WKUIDelegate {
     private var used: [String] = []                // least recently viewed first
     private var current: String?
     private var fixedTitles: [String: String] = [:]
-    private var lastZoom: CGFloat = 1
     private(set) var showingReadings = false
     static let maxLoaded = 10
 
@@ -954,7 +951,7 @@ final class SidePanel: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     /// The loaded page for an address, loading it if needed.
-    private func page(for key: String, zoom: CGFloat) -> WKWebView {
+    private func page(for key: String) -> WKWebView {
         if let view = pages[key] {
             used.removeAll { $0 == key }
             used.append(key)
@@ -968,7 +965,6 @@ final class SidePanel: NSObject, WKNavigationDelegate, WKUIDelegate {
         view.uiDelegate = self
         view.allowsMagnification = true                  // pinch to zoom
         view.allowsBackForwardNavigationGestures = true  // two-finger swipe to go back
-        view.pageZoom = min(3, max(0.5, zoom))
         view.isHidden = true
         view.translatesAutoresizingMaskIntoConstraints = false
         content.addSubview(view)
@@ -1004,13 +1000,11 @@ final class SidePanel: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     /// Opens an article from the headlines (title and outlet as shown there, if known).
-    func open(_ url: URL, title: String? = nil, source: String? = nil, zoom: CGFloat? = nil, background: Bool = false) {
+    func open(_ url: URL, title: String? = nil, source: String? = nil, background: Bool = false) {
         guard url.scheme == "https" || url.scheme == "http" else { return }
         let key = url.absoluteString
-        if let zoom { lastZoom = zoom }
         log(key, title: title, source: source, host: url.host ?? key)
-        let view = page(for: key, zoom: lastZoom)
-        if !background { view.pageZoom = min(3, max(0.5, lastZoom)) }
+        _ = page(for: key)
         dock.isHidden = false
         if !background || current == nil { select(key) } else { rebuildList() }
     }
@@ -1020,14 +1014,14 @@ final class SidePanel: NSObject, WKNavigationDelegate, WKUIDelegate {
         guard url.host == SidePanel.readingsURL.host else { return }
         let key = url.absoluteString
         fixedTitles[key] = "Daily readings · USCCB"
-        _ = page(for: key, zoom: lastZoom)
+        _ = page(for: key)
         dock.isHidden = false
         select(key)
     }
 
     /// From the list: switch to an article, reloading it if it was unloaded.
     private func reopen(_ key: String) {
-        _ = page(for: key, zoom: lastZoom)
+        _ = page(for: key)
         select(key)
     }
 
@@ -1126,7 +1120,7 @@ final class Bridge: NSObject, WKScriptMessageHandler {
         case "open":
             guard let url = (body["url"] as? String).flatMap(URL.init(string:)) else { return }
             side.open(url, title: body["title"] as? String, source: body["source"] as? String,
-                      zoom: message.webView?.effectiveZoom, background: body["background"] as? Bool ?? false)
+                      background: body["background"] as? Bool ?? false)
         case "readings":
             side.showReadings((body["url"] as? String).flatMap(URL.init(string:)) ?? SidePanel.readingsURL)
         case "play":
@@ -1202,9 +1196,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
         bridge.player.attach(to: holder)   // ...and the player above it, so audio stays in view while you read
         // Headlines and reading-list links open in the reading pane, beside the page.
         for page in [pages[0], pages[2]] {
-            page.openElsewhere = { [weak self, weak page] url in
-                self?.bridge.side.open(url, zoom: page?.webView.effectiveZoom)
-            }
+            page.openElsewhere = { [weak self] url in self?.bridge.side.open(url) }
         }
 
         switcher.segmentCount = names.count
