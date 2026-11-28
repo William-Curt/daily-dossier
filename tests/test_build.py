@@ -306,6 +306,52 @@ class Topics(unittest.TestCase):
         self.assertEqual([i["title"] for i in pop[0]["items"]], ["NFL star traded"])
 
 
+PODCAST = b"""<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+<channel><title>S2 Underground</title>
+  <item>
+    <title>The Wire - November 27, 2026</title>
+    <description><![CDATA[<p>//The Wire//1700Z November 27, 2026//<br/>&nbsp;//ROUTINE//<br/>-International Events-</p>]]></description>
+    <enclosure url="https://www.buzzsprout.com/868255/episodes/1-the-wire.mp3" length="2466749" type="audio/mpeg"/>
+    <guid isPermaLink="false">Buzzsprout-1</guid>
+    <pubDate>Fri, 27 Nov 2026 12:00:00 -0500</pubDate>
+  </item>
+</channel></rss>"""
+
+
+class PodcastAudio(unittest.TestCase):
+    def test_episode_without_a_page_uses_its_sound_file(self):
+        original = build.fetch
+        build.fetch = lambda url: PODCAST
+        try:
+            res = build.load_feed({"name": "S2", "url": "x", "podcast": True})
+        finally:
+            build.fetch = original
+        [ep] = res["items"]
+        self.assertEqual(ep["link"], "https://www.buzzsprout.com/868255/episodes/1-the-wire.mp3")
+        self.assertEqual(ep["audio"], ep["link"])
+        self.assertTrue(ep["podcast"])
+        self.assertEqual(ep["notes"], "//The Wire//1700Z November 27, 2026//\n//ROUTINE//\n-International Events-")
+
+    def test_brief_video_and_audio_share_one_line(self):
+        written = item("The Wire - Nov 27", "https://s2/w27", 2)
+        video = item("The Wire - Nov 27", "https://www.youtube.com/watch?v=abc123DEF45", 1, video=True)
+        video["video_id"] = "abc123DEF45"
+        audio = item("The Wire - Nov 27", "https://pod/w27.mp3", 3)
+        audio.update(podcast=True, audio="https://pod/w27.mp3", notes="//The Wire//")
+        lonely = item("An episode with no line", "https://pod/x.mp3", 1)
+        lonely.update(podcast=True, audio="https://pod/x.mp3")
+        results = [{"feed": {"name": n}, "items": [i]} for n, i in
+                   (("Site", written), ("Tube", video), ("Pod", audio), ("Pod2", lonely))]
+        chosen = build.pick_section({"title": "S2", "max_per_feed": 5, "max_age_days": 2}, results, NOW, set())
+        self.assertEqual([i["title"] for i in chosen], ["The Wire - Nov 27"])
+        self.assertEqual(chosen[0]["video_link_id"], "abc123DEF45")
+        self.assertEqual(chosen[0]["audio_link"], "https://pod/w27.mp3")
+        self.assertEqual(chosen[0]["notes"], "//The Wire//")
+        html = build.render_item(chosen[0], NOW, dt.timedelta(minutes=30))
+        self.assertIn('data-audio="https://pod/w27.mp3"', html)
+
+
 class ClaudeMaterial(unittest.TestCase):
     def test_summaries_are_short_plain_text(self):
         self.assertEqual(build._short("<ol><li>CBS News</li><li>U.S. strikes vessel</li></ol>"),
