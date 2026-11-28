@@ -80,9 +80,10 @@ It opens in its own window, refreshes itself when you come back to it after
 `sh mac/build_app.sh` builds `The Vigil.app` and puts it in your
 Applications folder (the one in your home folder). Drag it to the Dock.
 
-- One window, two pages: **Headlines** (this site) and **Situation Map**
-  (monitor-the-situation.com), switched from the toolbar, with ⌘1 / ⌘2, or ⌃Tab.
-  Both stay loaded, so the map keeps its place. ⌘R reloads the page you're on.
+- One window, three pages: **Headlines** (this site), **Situation Map**
+  (monitor-the-situation.com) and **Reading Lists**, switched from the toolbar,
+  with ⌘1 / ⌘2 / ⌘3, or ⌃Tab. Each stays loaded once opened, so the map keeps
+  its place. ⌘R reloads the page you're on; ⇧⌘R gathers fresh headlines.
 - Headlines open in your normal browser; videos play inside the app.
 - **Refresh** (under the date, and in the toolbar) asks GitHub to gather fresh
   headlines now and reloads when they are published (about a minute). On a phone

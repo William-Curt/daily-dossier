@@ -411,9 +411,9 @@ final class Refresher {
             guard let info = try? JSONSerialization.jsonObject(with: Data(view.output.utf8)) as? [String: Any],
                   info["status"] as? String == "completed" else { continue }
             if info["conclusion"] as? String == "success" {
-                say("working", "Fresh headlines published. Loading…")
                 try? await Task.sleep(nanoseconds: 3_000_000_000)  // let GitHub Pages serve the new copy
-                webView?.reloadFromOrigin()
+                // The page reloads itself, but not under an answer or video you're reading.
+                say("ready", "Fresh headlines ready.")
             } else {
                 say("error", "GitHub's rebuild failed (\(info["conclusion"] as? String ?? "unknown")). The page still shows the last good headlines.")
             }

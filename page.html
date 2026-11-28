@@ -520,8 +520,24 @@ section { scroll-margin-top: max(12px, env(safe-area-inset-top, 0px)); }
     if (!bridge) { location.reload(); return; }
     bridge.postMessage({ kind: "refresh", id: 0 });
   });
+  // Fresh headlines never replace an answer or a video you are in the middle of:
+  // the page reloads when you close it.
+  var reloadWhenFree = false;
+  function reloadIfFree() {
+    if (reloadWhenFree && !panel.open && !player.open) location.reload();
+  }
   // The Mac app reports progress here, whichever button started the refresh.
   window.vigilRefresh = function (msg) {
+    if (msg.state === "ready") {
+      clearInterval(refreshing.timer);
+      reloadWhenFree = true;
+      refreshStatus.hidden = false;
+      refreshStatus.textContent = (panel.open || player.open)
+        ? "Fresh headlines are ready. They load when you close the panel."
+        : "Fresh headlines ready. Loading…";
+      reloadIfFree();
+      return;
+    }
     if (msg.state === "error") {
       clearInterval(refreshing.timer);
       refreshing.started = 0;
@@ -554,6 +570,7 @@ section { scroll-margin-top: max(12px, env(safe-area-inset-top, 0px)); }
     panel.addEventListener("close", function () {
       if (!run.done) { bridge.postMessage({ kind: "cancel", id: run.id }); run.done = true; }
       clearInterval(run.timer);
+      reloadIfFree();
     });
   }
 
@@ -562,7 +579,10 @@ section { scroll-margin-top: max(12px, env(safe-area-inset-top, 0px)); }
   var player = document.getElementById("player");
   var frame = document.getElementById("player-frame");
   function closePlayer() { if (player.open) player.close(); }
-  player.addEventListener("close", function () { frame.src = "about:blank"; }); // stops the sound
+  player.addEventListener("close", function () {
+    frame.src = "about:blank"; // stops the sound
+    if (typeof reloadIfFree === "function") reloadIfFree();
+  });
   document.getElementById("player-close").addEventListener("click", closePlayer);
   player.addEventListener("click", function (e) { if (e.target === player) closePlayer(); }); // click outside the video
   document.addEventListener("click", function (e) {
