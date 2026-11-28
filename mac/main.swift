@@ -444,6 +444,8 @@ final class Player: NSObject, WKNavigationDelegate, WKUIDelegate {
     private let webView: WKWebView
     private let titleLabel = NSTextField(labelWithString: "")
     private var sizeButton: NSButton!
+    private var browserButton: NSButton!
+    private var videoID: String?
     private var width: NSLayoutConstraint!
     private var height: NSLayoutConstraint!
     private enum Mode { case audio, video, signIn }
@@ -484,8 +486,9 @@ final class Player: NSObject, WKNavigationDelegate, WKUIDelegate {
         titleLabel.lineBreakMode = .byTruncatingTail
         titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         sizeButton = symbolButton("arrow.up.left.and.arrow.down.right", "Larger", #selector(toggleSize))
+        browserButton = symbolButton("arrow.up.forward.app", "Continue in your browser", #selector(openInBrowser))
         let closeButton = symbolButton("xmark", "Close the player", #selector(closeTapped))
-        let bar = NSStackView(views: [titleLabel, sizeButton, closeButton])
+        let bar = NSStackView(views: [titleLabel, browserButton, sizeButton, closeButton])
         bar.orientation = .horizontal
         bar.spacing = 6
         bar.edgeInsets = NSEdgeInsets(top: 0, left: 10, bottom: 0, right: 6)
@@ -539,6 +542,7 @@ final class Player: NSObject, WKNavigationDelegate, WKUIDelegate {
             width.constant = 520; height.constant = 620
         }
         sizeButton.isHidden = mode == .audio
+        browserButton.isHidden = mode != .video
         sizeButton.image = NSImage(systemSymbolName: large ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
                                    accessibilityDescription: large ? "Smaller" : "Larger")
         sizeButton.toolTip = large ? "Smaller" : "Larger"
@@ -554,8 +558,24 @@ final class Player: NSObject, WKNavigationDelegate, WKUIDelegate {
     func play(video id: String, title: String) {
         guard id.range(of: "^[A-Za-z0-9_-]{11}$", options: .regularExpression) != nil,
               let url = URL(string: "https://www.youtube.com/watch?v=\(id)") else { return }
+        videoID = id
         show(.video, title: title.isEmpty ? "Video" : title)
         webView.load(URLRequest(url: url))
+    }
+
+    /// Sends the video to your normal browser (where you may be signed in to
+    /// YouTube) at the second you reached, and closes the dock. A fallback for
+    /// when Google won't let you sign in inside the app.
+    @objc func openInBrowser() {
+        guard let id = videoID else { return }
+        let js = "(function(){var v=document.querySelector('video');return v?Math.floor(v.currentTime):0})()"
+        webView.evaluateJavaScript(js) { [weak self] result, _ in
+            let seconds = (result as? NSNumber)?.intValue ?? 0
+            if let url = URL(string: "https://www.youtube.com/watch?v=\(id)" + (seconds > 0 ? "&t=\(seconds)s" : "")) {
+                NSWorkspace.shared.open(url)
+            }
+            MainActor.assumeIsolated { self?.close() }
+        }
     }
 
     func play(audio address: String, title: String) {
@@ -603,6 +623,89 @@ final class Player: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 }
 
+/// Today's Mass readings in a tall panel docked on the right of the window,
+/// above the pages, so they can be read without leaving The Vigil. It shows the
+/// USCCB's own page (which won't appear inside another web page, but can here).
+@MainActor
+final class Reader: NSObject, WKNavigationDelegate, WKUIDelegate {
+    let dock = NSView()
+    private let webView: WKWebView
+    nonisolated static let defaultURL = URL(string: "https://bible.usccb.org/daily-bible-reading")!
+
+    override init() {
+        let config = WKWebViewConfiguration()
+        config.applicationNameForUserAgent = "Version/18.0 Safari/605.1.15"
+        webView = WKWebView(frame: .zero, configuration: config)
+        super.init()
+        webView.navigationDelegate = self
+        webView.uiDelegate = self
+        webView.allowsMagnification = true   // pinch to zoom, as on the other pages
+
+        dock.wantsLayer = true
+        dock.layer?.cornerRadius = 10
+        dock.layer?.masksToBounds = true
+        dock.layer?.borderWidth = 1
+        dock.layer?.borderColor = NSColor.separatorColor.cgColor
+        dock.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+        dock.isHidden = true
+
+        let title = NSTextField(labelWithString: "Daily readings · USCCB")
+        title.font = .systemFont(ofSize: 11, weight: .semibold)
+        let close = NSButton(image: NSImage(systemSymbolName: "xmark", accessibilityDescription: "Close the readings")!,
+                             target: self, action: #selector(closeTapped))
+        close.isBordered = false
+        close.toolTip = "Close the readings"
+        let spacer = NSView()
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        let bar = NSStackView(views: [title, spacer, close])
+        bar.orientation = .horizontal
+        bar.edgeInsets = NSEdgeInsets(top: 0, left: 10, bottom: 0, right: 6)
+        for view in [bar, webView] as [NSView] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            dock.addSubview(view)
+        }
+        NSLayoutConstraint.activate([
+            bar.topAnchor.constraint(equalTo: dock.topAnchor),
+            bar.leadingAnchor.constraint(equalTo: dock.leadingAnchor),
+            bar.trailingAnchor.constraint(equalTo: dock.trailingAnchor),
+            bar.heightAnchor.constraint(equalToConstant: Player.header),
+            webView.topAnchor.constraint(equalTo: bar.bottomAnchor),
+            webView.leadingAnchor.constraint(equalTo: dock.leadingAnchor),
+            webView.trailingAnchor.constraint(equalTo: dock.trailingAnchor),
+            webView.bottomAnchor.constraint(equalTo: dock.bottomAnchor),
+        ])
+    }
+
+    func attach(to container: NSView) {
+        dock.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(dock)
+        NSLayoutConstraint.activate([
+            dock.topAnchor.constraint(equalTo: container.topAnchor, constant: 12),
+            dock.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -12),
+            dock.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -16),
+            dock.widthAnchor.constraint(equalToConstant: 560),
+        ])
+    }
+
+    /// Only the USCCB's Bible site opens here.
+    func show(_ url: URL = Reader.defaultURL) {
+        guard url.scheme == "https", url.host == "bible.usccb.org" else { return }
+        dock.isHidden = false
+        webView.load(URLRequest(url: url))
+    }
+
+    var isOpen: Bool { !dock.isHidden }
+
+    @objc func closeTapped() { close() }
+    func close() { dock.isHidden = true }
+
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if let url = action.request.url { NSWorkspace.shared.open(url) }
+        return nil
+    }
+}
+
 /// A Swift string as a JavaScript string literal (JSON encoding escapes it safely).
 func jsonString(_ text: String) -> String {
     guard let data = try? JSONSerialization.data(withJSONObject: [text]),
@@ -619,6 +722,7 @@ final class Bridge: NSObject, WKScriptMessageHandler {
     let claude = ClaudeRunner()
     let refresher = Refresher()
     let player = Player()
+    let reader = Reader()
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame,
@@ -634,6 +738,8 @@ final class Bridge: NSObject, WKScriptMessageHandler {
             claude.cancel(id: id)
         case "refresh":
             refresher.start()
+        case "readings":
+            reader.show((body["url"] as? String).flatMap(URL.init(string:)) ?? Reader.defaultURL)
         case "play":
             let title = body["title"] as? String ?? ""
             if let video = body["video"] as? String {
@@ -702,7 +808,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
             ])
         }
         window.contentView = holder
-        bridge.player.attach(to: holder)   // the docked player sits above all three pages
+        bridge.reader.attach(to: holder)   // the readings panel sits above the pages...
+        bridge.player.attach(to: holder)   // ...and the player above it, so audio stays in view while you read
 
         switcher.segmentCount = names.count
         for (i, name) in names.enumerated() {
@@ -771,6 +878,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
     @objc func zoomOut(_ sender: Any?) { setZoom(pages[current].webView.pageZoom / 1.1) }
     @objc func actualSize(_ sender: Any?) { setZoom(1) }
 
+    @objc func toggleReadings(_ sender: Any?) {
+        if bridge.reader.isOpen { bridge.reader.close() } else { bridge.reader.show() }
+    }
+
     @objc func signInToYouTube(_ sender: Any?) { bridge.player.signInToYouTube() }
     @objc func closePlayer(_ sender: Any?) { bridge.player.close() }
 
@@ -833,6 +944,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
         view.addItem(withTitle: "Headlines", action: #selector(showHeadlines(_:)), keyEquivalent: "1").target = self
         view.addItem(withTitle: "Situation Map", action: #selector(showMap(_:)), keyEquivalent: "2").target = self
         view.addItem(withTitle: "Reading Lists", action: #selector(showLibrary(_:)), keyEquivalent: "3").target = self
+        view.addItem(withTitle: "Daily Readings", action: #selector(toggleReadings(_:)), keyEquivalent: "d").target = self
         let cycleItem = view.addItem(withTitle: "Next Page", action: #selector(cycle(_:)), keyEquivalent: "\t")
         cycleItem.keyEquivalentModifierMask = [.control]   // ⌃Tab moves to the next page
         cycleItem.target = self

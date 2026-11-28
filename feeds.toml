@@ -71,6 +71,13 @@ ticker = [
   { symbol = "FX_IDC:USDCNY", title = "USD/CNY" },
 ]
 
+# Today's Mass readings: the "Daily readings" button opens the USCCB's page,
+# and the line under the date names the day in the Church's calendar (taken
+# from the USCCB's readings feed; the reading texts themselves are not copied).
+[readings]
+feed = "https://bible.usccb.org/readings.rss"
+link = "https://bible.usccb.org/daily-bible-reading"
+
 [lead]
 # The big headline is Google News's number-one US story at build time;
 # the lines above it are its next stories, in Google's order.
@@ -210,8 +217,38 @@ feeds = [
 ]
 
 [[section]]
-title = "Philosophy"
+title = "The Vatican & the Curia"
 column = 3
+max_items = 12
+max_per_feed = 3
+max_age_days = 14
+feeds = [
+  { name = "Vatican News", url = "https://www.vaticannews.va/en.rss.xml" },
+  { name = "CNA Vatican", url = "https://www.catholicnewsagency.com/rss/news-vatican.xml" },
+  { name = "Rome Reports", url = "https://www.romereports.com/en/feed/" },
+  { name = "Crux", url = "https://cruxnow.com/feed", max = 2 },
+  # The Holy See publishes no feed of its documents, so these Google News searches
+  # catch new declarations, notes and decrees from the DDF and other dicasteries.
+  { name = "Google News", url = "https://news.google.com/rss/search?hl=en-US&gl=US&ceid=US:en&q=%22Dicastery+for+the+Doctrine+of+the+Faith%22", source_from_title = true, max = 3 },
+  { name = "Google News", url = "https://news.google.com/rss/search?hl=en-US&gl=US&ceid=US:en&q=Vatican+dicastery+OR+%22Holy+See%22+declaration+OR+decree", source_from_title = true, max = 3 },
+]
+
+[[section]]
+title = "USCCB & U.S. Church"
+column = 3
+max_items = 10
+max_per_feed = 4
+max_age_days = 21
+feeds = [
+  { name = "USCCB", url = "https://www.usccb.org/news.rss" },
+  { name = "OSV News", url = "https://www.osvnews.com/feed/", max = 3 },
+  { name = "Google News", url = "https://news.google.com/rss/search?hl=en-US&gl=US&ceid=US:en&q=USCCB+OR+%22U.S.+bishops%22", source_from_title = true, max = 3,
+    skip_titles = ["Ordinary Time", "of Advent", "of Lent", "of Easter", "Christmas Time", "Daily Reading"] },  # the day's readings have their own button
+]
+
+[[section]]
+title = "Philosophy"
+column = 2
 max_items = 14
 max_per_feed = 3
 max_age_days = 30

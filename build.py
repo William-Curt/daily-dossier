@@ -505,7 +505,7 @@ def slug(title: str) -> str:
 
 def render_page(config: dict, lead: list[dict], sections: list[tuple[dict, list[dict]]],
                 failed: list[str], feed_count: int, now: dt.datetime,
-                indicators: list[dict] | None = None) -> str:
+                indicators: list[dict] | None = None, readings: tuple[str, str] = ("", "")) -> str:
     fresh = dt.timedelta(minutes=config.get("fresh_minutes", 90))
 
     if lead:
@@ -555,6 +555,8 @@ def render_page(config: dict, lead: list[dict], sections: list[tuple[dict, list[
         "NAV": nav_html,
         "TICKER_JSON": ticker_json,
         "ECONOMY": render_economy(indicators or []),
+        "LITURGICAL_DAY": esc(readings[0]),
+        "READINGS_LINK": esc(readings[1] or config.get("readings", {}).get("link", "https://bible.usccb.org/daily-bible-reading")),
         # The faded background picture, only when its file is there.
         "BACKDROP": ('<div class="backdrop" aria-hidden="true"></div>'
                      if (OUT.parent / "backdrop.jpg").exists() else ""),
@@ -715,6 +717,31 @@ def render_economy(indicators: list[dict]) -> str:
             f'<div class="tiles">{tiles}</div>'
             '<p class="economy-source">Figures: FRED, Federal Reserve Bank of St. Louis, as of each '
             'rebuild. Green and orange mark changes usually read as better or worse.</p></section>')
+
+
+# ---------------------------------------------------------------- today's readings
+
+def todays_readings(config: dict, now: dt.datetime, items: list[dict] | None = None) -> tuple[str, str]:
+    """(name of today in the Church's calendar, link to today's readings).
+
+    Taken from the USCCB's readings feed: the entry dated today in US Eastern
+    time, the USCCB's own day. Only the day's name and link are used; the
+    reading texts are the USCCB's and stay on their page."""
+    cfg = config.get("readings")
+    if not cfg:
+        return "", ""
+    if items is None:
+        try:
+            items = parse_feed(fetch(cfg["feed"]))
+        except Exception:
+            return "", cfg["link"]
+    from zoneinfo import ZoneInfo
+    eastern = ZoneInfo("America/New_York")
+    today = now.astimezone(eastern).date()
+    for it in items:
+        if it["when"] and it["when"].astimezone(eastern).date() == today:
+            return it["title"], it["link"]
+    return "", cfg["link"]
 
 
 # ---------------------------------------------------------------- material for the Claude buttons
@@ -890,7 +917,9 @@ def build(config: dict) -> int:
     tmp = OUT.with_suffix(".tmp")
     indicators = fetch_indicators(config, now.date())
     write_ask(digest_text(lead, sections, indicators, now), now)
-    tmp.write_text(render_page(config, lead, sections, failed, feed_count, now, indicators), encoding="utf-8")
+    readings = todays_readings(config, now)
+    tmp.write_text(render_page(config, lead, sections, failed, feed_count, now, indicators, readings),
+                   encoding="utf-8")
     tmp.replace(OUT)  # swap in whole, so a half-written page is never served
     print(f"Wrote {OUT.relative_to(HERE)}: {shown} headlines from {feed_count} feeds"
           f" ({len(failed)} failed); {sum(r['ads'] for r in results)} ads left out."

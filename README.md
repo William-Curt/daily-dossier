@@ -88,6 +88,10 @@ Applications folder (the one in your home folder). Drag it to the Dock.
   player docked in the window's bottom-right corner, which stays put while you
   switch pages. Videos open on YouTube's own page there, so after
   **Player → Sign in to YouTube…** your account applies (no ads with YouTube Premium).
+- **Daily readings** (under the date) opens today's Mass readings from the USCCB in a
+  panel on the right (⌘D); the line under the date names the day in the Church's calendar.
+- If YouTube sign-in fails in the app, the player's ↗ button continues the video in your
+  normal browser at the same second.
 - Zoom: pinch on the trackpad (Headlines and Reading Lists; the map keeps its own
   pinch), or ⌘= / ⌘− / ⌘0 for a larger or smaller text size, remembered per page.
 - **Refresh** (under the date, and in the toolbar) asks GitHub to gather fresh

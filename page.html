@@ -203,6 +203,14 @@ section h2 {
 }
 .ask button:hover, .claude-bar button:hover { background: var(--ink); color: var(--paper); }
 .ask button:disabled { opacity: 0.55; cursor: default; background: var(--paper); color: var(--ink); }
+.ask .ask-link {
+  display: inline-block; padding: 0.45rem 0.8rem; border: 2px solid var(--ink);
+  font: 700 0.78rem/1 var(--type); letter-spacing: 0.08em; text-transform: uppercase; text-decoration: none;
+}
+.ask .ask-link:visited { color: var(--ink); }
+.ask .ask-link:hover { background: var(--ink); color: var(--paper); }
+.liturgical { margin: 0.25rem 0 0; color: var(--muted); font-size: 0.78rem; font-style: italic; }
+.liturgical:empty { display: none; }
 .refresh-status { margin: 0.5rem 0 0; font-size: 0.78rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .refresh-status.error { color: var(--bad); }
 .ask button:focus-visible, .claude-bar button:focus-visible, .claude-bar select:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
@@ -324,8 +332,10 @@ section { scroll-margin-top: max(12px, env(safe-area-inset-top, 0px)); }
   <header class="masthead">
     <h1>{{SITE_NAME}}</h1>
     <p class="dateline" id="dateline">Updated {{UPDATED_TEXT}}</p>
+    <p class="liturgical">{{LITURGICAL_DAY}}</p>
     <div class="ask">
       <button type="button" id="refresh">Refresh</button>
+      <a class="ask-link" id="readings" href="{{READINGS_LINK}}" target="_blank" rel="noopener">Daily readings</a>
       <button type="button" id="ask-summary" data-task="summary" hidden>Intel summary</button>
       <button type="button" id="ask-reading" data-task="reading" hidden>Reading list</button>
     </div>
@@ -541,6 +551,14 @@ section { scroll-margin-top: max(12px, env(safe-area-inset-top, 0px)); }
     refreshStatus.classList.remove("error");
     refreshStatus.textContent = refreshing.text + " " + clock(Date.now() - refreshing.started);
   }
+  // Daily readings: in the Mac app they open in a panel inside the window; on a
+  // phone or in a browser the link opens the USCCB's page (it can't be shown
+  // inside this one).
+  document.getElementById("readings").addEventListener("click", function (e) {
+    if (!bridge || e.metaKey || e.ctrlKey) return;
+    e.preventDefault();
+    bridge.postMessage({ kind: "readings", url: this.href, id: 0 });
+  });
   refreshButton.addEventListener("click", function () {
     if (!bridge) { location.reload(); return; }
     bridge.postMessage({ kind: "refresh", id: 0 });

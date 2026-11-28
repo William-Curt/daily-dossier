@@ -352,6 +352,25 @@ class PodcastAudio(unittest.TestCase):
         self.assertIn('data-audio="https://pod/w27.mp3"', html)
 
 
+class Readings(unittest.TestCase):
+    config = {"readings": {"feed": "x", "link": "https://bible.usccb.org/daily-bible-reading"}}
+
+    def test_todays_entry_by_eastern_date(self):
+        # 03:00 UTC on 28 Nov is still 27 Nov in the eastern US, the USCCB's day.
+        now = dt.datetime(2026, 11, 28, 3, 0, tzinfo=UTC)
+        items = [
+            {"title": "Saturday of the Thirty-fourth Week in Ordinary Time", "link": "https://bible.usccb.org/bible/readings/112826.cfm",
+             "when": dt.datetime(2026, 11, 28, 10, 0, tzinfo=UTC)},
+            {"title": "Friday of the Thirty-fourth Week in Ordinary Time", "link": "https://bible.usccb.org/bible/readings/112726.cfm",
+             "when": dt.datetime(2026, 11, 27, 10, 0, tzinfo=UTC)},
+        ]
+        self.assertEqual(build.todays_readings(self.config, now, items),
+                         ("Friday of the Thirty-fourth Week in Ordinary Time", "https://bible.usccb.org/bible/readings/112726.cfm"))
+
+    def test_no_entry_for_today_falls_back_to_the_general_page(self):
+        self.assertEqual(build.todays_readings(self.config, NOW, []), ("", "https://bible.usccb.org/daily-bible-reading"))
+
+
 class ClaudeMaterial(unittest.TestCase):
     def test_summaries_are_short_plain_text(self):
         self.assertEqual(build._short("<ol><li>CBS News</li><li>U.S. strikes vessel</li></ol>"),
