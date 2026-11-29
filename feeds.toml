@@ -220,6 +220,27 @@ feeds = [
 ]
 
 [[section]]
+title = "Car Channels"
+# YouTube car reviewers. Their own section (rather than inside Cars) so their
+# weekly videos aren't pushed out by the news sites' dozen posts a day.
+column = 2
+max_items = 12
+max_per_feed = 2
+max_age_days = 14
+feature_image = true
+feeds = [
+  { name = "SavageGeese", url = "https://www.youtube.com/feeds/videos.xml?channel_id=UCgUvk6jVaf-1uKOqG8XNcaQ", skip_shorts = true },
+  { name = "Throttle House", url = "https://www.youtube.com/feeds/videos.xml?channel_id=UCyXiDU5qjfOPxgOPeFWGwKw", skip_shorts = true, feature = true },
+  { name = "TheStraightPipes", url = "https://www.youtube.com/feeds/videos.xml?channel_id=UC86SBFIAgnYL3ll2ZDgmsuA", skip_shorts = true },
+  { name = "Doug DeMuro", url = "https://www.youtube.com/feeds/videos.xml?channel_id=UCsqjHFMB_JYTaEnf_vmTNqg", skip_shorts = true },
+  { name = "Engineering Explained", url = "https://www.youtube.com/feeds/videos.xml?channel_id=UClqhvGmHcvWL9w3R48t9QXQ", skip_shorts = true },
+  { name = "The Smoking Tire", url = "https://www.youtube.com/feeds/videos.xml?channel_id=UCgeGealT0QYcrnoYRMltDZg", skip_shorts = true },
+  { name = "carwow", url = "https://www.youtube.com/feeds/videos.xml?channel_id=UCUhFaUpnq31m6TNX2VKVSVA", skip_shorts = true },
+  { name = "Hoovies Garage", url = "https://www.youtube.com/feeds/videos.xml?channel_id=UCdEczn3MVkx_4PnMZ10MVFA", skip_shorts = true },
+  { name = "Jay Leno's Garage", url = "https://www.youtube.com/feeds/videos.xml?channel_id=UCQMELFlXQL38KPm8kM-4Adg", skip_shorts = true },
+]
+
+[[section]]
 title = "The Vatican & the Curia"
 column = 3
 max_items = 12
