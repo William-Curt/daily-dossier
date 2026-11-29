@@ -7,9 +7,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: |
+          set +e
           U="https://fred.stlouisfed.org/graph/fredgraph.csv?id=UNRATE&cosd=2023-11-28"
-          echo "== feed-reader UA"; curl -s -m 60 -A "Mozilla/5.0 (compatible; TheVigil/1.0; personal feed reader)" -o a -w "%{http_code} %{size_download} %{time_total}\n" "$U" || true; head -c 120 a; echo
-          echo "== browser UA"; curl -s -m 60 -A "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15" -H "Accept: text/csv,*/*" -o b -w "%{http_code} %{size_download} %{time_total}\n" "$U" || true; head -c 120 b; echo
-          echo "== curl default UA"; curl -s -m 60 -o c -w "%{http_code} %{size_download} %{time_total}\n" "$U" || true; head -c 120 c; echo
-          echo "== fred home"; curl -s -m 30 -o /dev/null -w "%{http_code} %{time_total}\n" https://fred.stlouisfed.org/ || true
-          echo "== api host"; curl -s -m 30 -o /dev/null -w "%{http_code} %{time_total}\n" "https://api.stlouisfed.org/fred/series/observations?series_id=UNRATE" || true
+          echo "== env proxy: ${HTTPS_PROXY:-none} ${https_proxy:-none}"
+          echo "== dns"; getent hosts fred.stlouisfed.org; getent hosts api.stlouisfed.org
+          echo "== feed-reader UA"; curl -sS -m 60 -A "Mozilla/5.0 (compatible; TheVigil/1.0; personal feed reader)" -o a -w "RESULT %{http_code} %{size_download} %{time_total}\n" "$U"; head -c 120 a; echo
+          echo "== browser UA"; curl -sS -m 60 -A "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15" -o b -w "RESULT %{http_code} %{size_download} %{time_total}\n" "$U"; head -c 120 b; echo
+          echo "== verbose"; curl -sv -m 40 -o /dev/null "$U" 2>&1 | grep -vE '^\{|^\}' | head -40
+          echo "== api host"; curl -sS -m 30 -o /dev/null -w "RESULT %{http_code} %{time_total}\n" "https://api.stlouisfed.org/fred/series/observations?series_id=UNRATE"
+          echo "== python urllib"; python3 - <<'P'
+          import urllib.request,time
+          t=time.time()
+          try:
+              r=urllib.request.urlopen(urllib.request.Request("https://fred.stlouisfed.org/graph/fredgraph.csv?id=UNRATE&cosd=2023-11-28",headers={"User-Agent":"Mozilla/5.0 (compatible; TheVigil/1.0; personal feed reader)"}),timeout=60)
+              print("RESULT", r.status, len(r.read()), round(time.time()-t,1))
+          except Exception as e: print("RESULT ERR", repr(e), round(time.time()-t,1))
+          P
