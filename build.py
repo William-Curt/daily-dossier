@@ -16,6 +16,7 @@ import datetime as dt
 import email.utils
 import html
 import json
+import os
 import re
 import socket
 import sys
@@ -227,6 +228,8 @@ def describe(exc: Exception) -> str:
         return f"could not connect ({exc.reason})"
     if isinstance(exc, (socket.timeout, TimeoutError)):
         return "timed out"
+    if type(exc).__name__ == "MissingFredKey":
+        return "needs the FRED_API_KEY secret on GitHub"
     if isinstance(exc, ET.ParseError):
         return "not a readable feed"
     return f"{type(exc).__name__}: {exc}"
@@ -571,6 +574,13 @@ def render_page(config: dict, lead: list[dict], sections: list[tuple[dict, list[
 # ---------------------------------------------------------------- economy & stability tiles
 
 FRED_CSV = "https://fred.stlouisfed.org/graph/fredgraph.csv?id={series}&cosd={start}"
+# FRED's official API. Its CSV download (above) refuses connections from GitHub's
+# servers (tested 28 Nov 2026: reset or hung until timeout), but the API answers
+# them. The API needs a free key from fred.stlouisfed.org, read from the
+# FRED_API_KEY environment variable (a repository secret on GitHub). Without a
+# key, as when building on the Mac, the CSV download is used instead.
+FRED_API = ("https://api.stlouisfed.org/fred/series/observations?series_id={series}"
+            "&observation_start={start}&file_type=json&api_key={key}")
 SPARK_POINTS = 12  # each tile's trend line: the last 12 months, weeks, or (for daily figures) weeks
 
 
@@ -585,6 +595,31 @@ def parse_fred_csv(data: bytes) -> list[tuple[dt.date, float]]:
         except ValueError:
             continue
     return rows
+
+
+class MissingFredKey(Exception):
+    pass
+
+
+def parse_fred_json(data: bytes) -> list[tuple[dt.date, float]]:
+    """The API's answer: {"observations": [{"date": "YYYY-MM-DD", "value": "4.1"}, ...]}.
+    Days with no figure have the value "."."""
+    rows = []
+    for obs in json.loads(data).get("observations", []):
+        try:
+            rows.append((dt.date.fromisoformat(obs["date"]), float(obs["value"])))
+        except (KeyError, TypeError, ValueError):
+            continue
+    return rows
+
+
+def fetch_fred(series: str, start: dt.date) -> list[tuple[dt.date, float]]:
+    key = os.environ.get("FRED_API_KEY", "").strip()
+    if not key and os.environ.get("GITHUB_ACTIONS"):
+        raise MissingFredKey()  # the CSV download would only hang there
+    if key:
+        return parse_fred_json(fetch(FRED_API.format(series=series, start=start.isoformat(), key=key)))
+    return parse_fred_csv(fetch(FRED_CSV.format(series=series, start=start.isoformat())))
 
 
 def year_over_year(rows: list[tuple[dt.date, float]]) -> list[tuple[dt.date, float]]:
@@ -602,7 +637,7 @@ def load_indicator(ind: dict, today: dt.date) -> dict:
     """Download one FRED series and keep what its tile needs. Never raises."""
     start = today - dt.timedelta(days=3 * 365)  # enough for a year-over-year trend
     try:
-        rows = parse_fred_csv(fetch(FRED_CSV.format(series=ind["series"], start=start.isoformat())))
+        rows = fetch_fred(ind["series"], start)
     except Exception as exc:
         return {"ind": ind, "rows": [], "error": describe(exc)}
     if ind.get("transform") == "yoy":

@@ -57,7 +57,10 @@ On the page:
   symbols are listed under `ticker` in `feeds.toml`.
 - The Economy & Stability tiles come from FRED (St. Louis Fed) at each
   rebuild; each shows the date its figure refers to. They are listed under
-  `[[indicator]]` in `feeds.toml`.
+  `[[indicator]]` in `feeds.toml`. On GitHub they need a free FRED API key
+  (fred.stlouisfed.org → My Account → API Keys) saved as the repository secret
+  `FRED_API_KEY`, because FRED's plain download refuses GitHub's servers.
+  On the Mac no key is needed.
 - A picture saved as `site/backdrop.jpg` is shown faded, in black and white, behind the page.
   It is Johann Georg Melchior Schmidtner's *Mary, Untier of Knots* (c. 1700, St. Peter am Perlach,
   Augsburg), public domain, from Wikimedia Commons (`File:Mary-Untier-of-Knots-1.jpg`), cropped from its frame.

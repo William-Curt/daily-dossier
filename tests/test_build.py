@@ -414,6 +414,11 @@ class ClaudeMaterial(unittest.TestCase):
 
 
 class EconomyTiles(unittest.TestCase):
+    def test_fred_json_skips_blank_days(self):
+        data = b'{"observations": [{"date": "2026-11-25", "value": "0.24"}, {"date": "2026-11-26", "value": "."}, {"date": "2026-11-27", "value": "-0.05"}]}'
+        self.assertEqual(build.parse_fred_json(data),
+                         [(build.dt.date(2026, 11, 25), 0.24), (build.dt.date(2026, 11, 27), -0.05)])
+
     def test_fred_csv_skips_blank_days(self):
         rows = build.parse_fred_csv(b"observation_date,T10Y2Y\n2026-11-25,0.24\n2026-11-26,\n2026-11-27,-0.05\n")
         self.assertEqual(rows, [(dt.date(2026, 11, 25), 0.24), (dt.date(2026, 11, 27), -0.05)])
