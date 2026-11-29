@@ -1,0 +1,15 @@
+name: diag-fred
+on:
+  push:
+    branches: [diag-fred]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          U="https://fred.stlouisfed.org/graph/fredgraph.csv?id=UNRATE&cosd=2023-11-28"
+          echo "== feed-reader UA"; curl -s -m 60 -A "Mozilla/5.0 (compatible; TheVigil/1.0; personal feed reader)" -o a -w "%{http_code} %{size_download} %{time_total}\n" "$U" || true; head -c 120 a; echo
+          echo "== browser UA"; curl -s -m 60 -A "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15" -H "Accept: text/csv,*/*" -o b -w "%{http_code} %{size_download} %{time_total}\n" "$U" || true; head -c 120 b; echo
+          echo "== curl default UA"; curl -s -m 60 -o c -w "%{http_code} %{size_download} %{time_total}\n" "$U" || true; head -c 120 c; echo
+          echo "== fred home"; curl -s -m 30 -o /dev/null -w "%{http_code} %{time_total}\n" https://fred.stlouisfed.org/ || true
+          echo "== api host"; curl -s -m 30 -o /dev/null -w "%{http_code} %{time_total}\n" "https://api.stlouisfed.org/fred/series/observations?series_id=UNRATE" || true
