@@ -510,6 +510,9 @@ def render_page(config: dict, lead: list[dict], sections: list[tuple[dict, list[
                 failed: list[str], feed_count: int, now: dt.datetime,
                 indicators: list[dict] | None = None, readings: tuple[str, str] = ("", "")) -> str:
     fresh = dt.timedelta(minutes=config.get("fresh_minutes", 90))
+    # A tile with no figures (no FRED key, FRED down) is left off rather than shown
+    # empty; with none working, the whole Economy band and its jump link go too.
+    indicators = [res for res in (indicators or []) if not res["error"]]
 
     if lead:
         top = lead[0]

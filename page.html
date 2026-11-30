@@ -446,7 +446,9 @@ section { scroll-margin-top: max(12px, env(safe-area-inset-top, 0px)); }
     var stale = document.getElementById("stale");
     stale.hidden = hours < 2;
     if (!stale.hidden) stale.textContent = "These headlines were gathered " + age(now - built.getTime()) +
-      " ago. Close and reopen the page, or check your connection.";
+      (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.vigil
+        ? " ago. Fresh ones are being gathered; if they don't arrive, press Refresh."
+        : " ago. Close and reopen the page, or check your connection.");
   }
 
   try {
@@ -574,8 +576,28 @@ section { scroll-margin-top: max(12px, env(safe-area-inset-top, 0px)); }
   // Fresh headlines never replace an answer or a video you are in the middle of:
   // the page reloads when you close it.
   var reloadWhenFree = false;
+  var newCopy = "";
   function reloadIfFree() {
-    if (reloadWhenFree && !panel.open && !player.open) location.reload();
+    if (!reloadWhenFree || panel.open || player.open) return;
+    // A new address skips any copy of the old page held by this browser or
+    // GitHub's servers (they may keep one for up to 10 minutes).
+    if (newCopy) location.replace(location.pathname + "?v=" + encodeURIComponent(newCopy));
+    else location.reload();
+  }
+  // GitHub reports the rebuild done a few seconds before its servers hand out
+  // the new page. Wait (up to a minute) until they do, so the reload isn't the old copy.
+  function whenNewCopyServed(done) {
+    var tries = 0;
+    function again() { if (++tries >= 20) done(); else setTimeout(check, 3000); }
+    function check() {
+      fetch(location.pathname + "?check=" + Date.now(), { cache: "no-store" })
+        .then(function (r) { return r.text(); })
+        .then(function (html) {
+          var m = html.match(/data-built="([^"]+)"/);
+          if (m && new Date(m[1]).getTime() > built.getTime()) { newCopy = m[1]; done(); } else again();
+        }, again);
+    }
+    check();
   }
   // The Mac app reports progress here, whichever button started the refresh.
   window.vigilRefresh = function (msg) {
@@ -586,7 +608,7 @@ section { scroll-margin-top: max(12px, env(safe-area-inset-top, 0px)); }
       refreshStatus.textContent = (panel.open || player.open)
         ? "Fresh headlines are ready. They load when you close the panel."
         : "Fresh headlines ready. Loading…";
-      reloadIfFree();
+      whenNewCopyServed(reloadIfFree);
       return;
     }
     if (msg.state === "error") {
@@ -606,6 +628,24 @@ section { scroll-margin-top: max(12px, env(safe-area-inset-top, 0px)); }
     refreshing.text = msg.text;
     showRefresh();
   };
+
+  // GitHub is meant to rebuild the page every 30 minutes but in practice runs
+  // that schedule only a few times a day. So in the Mac app the page asks for a
+  // rebuild itself once its headlines are 40 minutes old: on opening, and every
+  // 5 minutes while it stays open. At most one automatic try every 20 minutes.
+  var lastAuto = 0;
+  function refreshIfStale() {
+    if (!bridge || refreshing.started || reloadWhenFree) return;
+    var now = Date.now();
+    if (now - built.getTime() < 40 * 60000) return;
+    try { lastAuto = Math.max(lastAuto, Number(localStorage.getItem("vigil-auto-refresh")) || 0); } catch (e) {}
+    if (now - lastAuto < 20 * 60000) return;
+    lastAuto = now;
+    try { localStorage.setItem("vigil-auto-refresh", String(now)); } catch (e) {}
+    bridge.postMessage({ kind: "refresh", id: 0 });
+  }
+  refreshIfStale();
+  setInterval(refreshIfStale, 5 * 60000);
 
   if (bridge) {
     document.querySelectorAll(".ask [data-task]").forEach(function (b) {

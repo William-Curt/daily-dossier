@@ -414,6 +414,13 @@ class ClaudeMaterial(unittest.TestCase):
 
 
 class EconomyTiles(unittest.TestCase):
+    def test_economy_band_left_off_when_no_figures_load(self):
+        ind = {"name": "Unemployment rate", "series": "UNRATE", "format": "percent"}
+        dead = [{"ind": ind, "rows": [], "error": "needs the FRED_API_KEY secret on GitHub"}]
+        html = build.render_page({"site_name": "T"}, [], [], [], 0, NOW, dead)
+        self.assertNotIn('id="economy"', html)
+        self.assertNotIn('href="#economy"', html)
+
     def test_fred_json_skips_blank_days(self):
         data = b'{"observations": [{"date": "2026-11-25", "value": "0.24"}, {"date": "2026-11-26", "value": "."}, {"date": "2026-11-27", "value": "-0.05"}]}'
         self.assertEqual(build.parse_fred_json(data),
